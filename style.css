@@ -1,10 +1,12 @@
+@font-face{font-family:"Instrument Sans";font-weight:400 700;font-stretch:75% 100%;font-display:swap;src:url(fonts/instrument-sans-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Instrument Sans";font-weight:400 700;font-stretch:75% 100%;font-display:swap;src:url(fonts/instrument-sans-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 
 /* Layout: a late-night broadcast set lit in electric blue. LED wall behind, light beams overhead, a chain of
    blue-steel links that burns ice-white as it builds, podiums on a glowing floor, a lower-third question bar.
    The host console is a blue-lit control desk. Single dark theme on purpose: it is a stage for a projector. */
 :root{
   --void:#0f0f10; --ink:#141415; --panel:#19191b; --panel2:#232325; --rule:#ededed14; --rule2:#ededed24; --line:#3a3a3e;
-  --ice:#ededed; --mist:#a1a1a6; --dim:#85858b;
+  --ice:#ededed; --mist:#a1a1a6; --dim:#9c9ca2;
   --blue:#2b62f0; --cyan:#86a8ff; --gold:#e0b454; --good:#4cc38a; --bad:#ee5d61; --tb:#e8925a;
   --display:"Instrument Sans",system-ui,sans-serif; --body:"Instrument Sans",system-ui,sans-serif;
   --ease:cubic-bezier(.22,1,.36,1);
@@ -561,6 +563,7 @@ a.tbtn,a.tbtn:visited{color:var(--ice)}.qtab{line-height:1.4!important}
 .passing{text-align:center;justify-items:center;padding:48px 20px}.passn{font:600 condensed 96px/1 var(--display);color:var(--cyan);font-variant-numeric:tabular-nums}.phq{font:600 22px/30px var(--body);padding:4px 0}
 .subrow{grid-template-columns:28px 1fr}.subctl button{font:600 16px/20px var(--body)}.diver.turn{border-color:var(--cyan);background:#24304f}
 .steps .panel{align-content:start}.subtop .kicker:last-child{font-size:calc(var(--u)*2.6)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #phonechip{position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:40;background:var(--panel2);border:1px solid var(--rule2);min-height:44px}
 #phones{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--panel);color:var(--ice);border:1px solid var(--rule2);border-radius:12px;padding:24px}
 #phones[open]{display:grid;gap:16px}#phones::backdrop{background:#0f0f10cc}#phones h2{margin:0;font:600 28px/32px var(--display)}
@@ -568,7 +571,7 @@ a.tbtn,a.tbtn:visited{color:var(--ice)}.qtab{line-height:1.4!important}
 .joinrow .ghost-cta{margin-top:16px}.steps .joinrow{grid-template-columns:180px 1fr}
 #tvjoin .tvjoin{position:fixed;right:2vmin;top:2vmin;z-index:30;width:min(32vh,22vw);background:var(--panel);border:1px solid var(--rule2);border-radius:12px;padding:1.4vmin;text-align:center}
 #tvjoin p{margin:1vmin 0 0;font:600 max(13px,2vmin)/1.2 var(--body)}
-.booth h1{margin:0;font:600 24px/28px var(--display);overflow-wrap:anywhere}.booth .bhead .num{font-size:24px;font-variant-numeric:tabular-nums}.booth h2.phq{font:600 22px/30px var(--body)}
+.booth .bhead b{overflow-wrap:anywhere}.booth .bhead .num{font-size:24px;font-variant-numeric:tabular-nums}.booth h2.phq{font:600 22px/30px var(--body)}
 #pconn:empty{display:none}.vbtn{overflow-wrap:anywhere}.web [data-act=gen],.web [data-s=gen],.web [data-gen]{display:none}.web .host{padding-bottom:84px}
 .tapfor{display:grid;gap:8px}.tapfor>div{display:flex;align-items:center;justify-content:space-between;gap:12px}.tapfor span+span{display:flex;gap:8px}.tapfor .pick{min-width:44px;min-height:44px}
 @media(max-width:560px){.joinrow,.steps .joinrow{grid-template-columns:1fr}}

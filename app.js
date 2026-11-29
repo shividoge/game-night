@@ -2296,6 +2296,9 @@ var qrcode = function() {
     return qrcode;
 }));
 
+// Saved games only: text fields are escaped when drawn, everything else must never carry markup.
+window.scrub = (v, k) => Array.isArray(v) ? v.map(x => scrub(x, k)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([n, x]) => [n, scrub(x, n)])) : typeof v === "string" && /[<>&"'`]/.test(v) && !/^(name|members|q|a|ans|o|title|unit|tA|tB|text)$/.test(k) ? 0 : v;
+window.LOCAL_TEST = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
 window.LL = (() => {
 "use strict";
 /* ================= constants ================= */
@@ -2328,7 +2331,7 @@ function toast(msg, ms = 3200) {
 /* ================= state ================= */
 function freshState(keep) {
   return {
-    rev: keep?.rev || 0, phase: "lobby",
+    rev: keep?.rev || 0, phase: "lobby", old: keep?.gid ? {gid: keep.gid, round: keep.round, tm: !!keep.settings?.teams} : keep?.old || null,
     title: (keep?.title && keep.title !== "Break the Chain") ? keep.title : "Loosest Link",
     players: keep?.players?.map(p => ({...p, out: false, outRound: null})) || [],
     settings: keep?.settings || {roundSec: 150, stepSec: 10, minSec: 60, ladder: "forge", unit: "pts", showQ: true, qShow2: true, doubleRound: true, teams: false, tA: "Team Ice", tB: "Team Blaze", teamRounds: 5, teamVote: true, cats: Object.fromEntries(Object.keys(CATS).map(k => [k, true]))},
@@ -2341,6 +2344,7 @@ function freshState(keep) {
 function isTeamId(id) { return id === "ta" || id === "tb"; }
 function sane(st) {
   if (!(st && typeof st === "object" && st.phase && Array.isArray(st.players))) return null;
+  st = window.scrub(st);
   // Repair saved games from older versions so a missing field can never break drawing.
   const d = freshState();
   if (st.settings && !st.settings.qShow2) st.settings = {...st.settings, showQ: true, qShow2: true}; // before the merge, or the default would mark it done
@@ -2357,7 +2361,7 @@ function sane(st) {
   if (!st.timer || typeof st.timer !== "object") st.timer = {running: false, endsAt: 0, left: 0};
   if (!st.series || typeof st.series !== "object") st.series = {games: 0, p: {}};
   if (!st.series.p || typeof st.series.p !== "object") st.series.p = {};
-  if (["final", "finalIntro"].includes(st.phase) && !(st.final && Array.isArray(st.final.p) && st.final.m)) st.phase = "lobby";
+  if (["final", "finalIntro"].includes(st.phase) && !(st.final && Array.isArray(st.final.p) && st.final.p.length === 2 && st.final.p.every(id => Array.isArray(st.final.m?.[id]) && (isTeamId(id) || st.players.some(p => p.id === id))))) st.phase = "lobby";
   if (st.phase === "winner" && !st.players.some(p => p.id === st.winner) && !isTeamId(st.winner)) st.phase = "lobby";
   return st;
 }
@@ -2411,7 +2415,7 @@ function draw() {
   for (const c of cats) { r -= (CATS[c]?.[1] || .5); if (r <= 0) { pick = c; break; } }
   const list = by[pick]; const q = list[Math.floor(Math.random() * list.length)];
   used.add(q.id); saveHistory();
-  if (aiOK && avail.length < 80 && !genBusy) genQuestions(40, true);
+  if (aiOK && avail.length < 80 && autoGenFor !== S.gid) { autoGenFor = S.gid; genQuestions(40, true); } // Claude is asked by itself at most once a game
   return {id: q.id, c: q.c, q: q.q, a: q.a};
 }
 
@@ -2454,7 +2458,7 @@ async function saveGenerated() {
   if (genRef) { try { await genRef.set({items: GENERATED.slice(-1800)}); } catch (e) { console.warn(e); } }
 }
 function adopt(d) {
-  if (!sane(d)) return false;
+  if (!(d = sane(d))) return false;
   if (VIEW() === "screen" && d.rev === S.rev && JSON.stringify(d) === JSON.stringify(S)) return false;
   if (VIEW() !== "host" && (d.rev || 0) < (S.rev || 0) && (S.rev || 0) - (d.rev || 0) < 1e6) return false;
   S = d; lsSet(LS_KEY, S); return true;
@@ -2492,7 +2496,7 @@ if (bc) bc.onmessage = ev => { if (VIEW() !== "host" && ev.data?.t === "state") 
 window.addEventListener("storage", e => { if (e.key === LS_KEY && VIEW() !== "host") { const d = lsGet(LS_KEY); if (d && adopt(d)) render(); } });
 
 /* ================= Claude-written questions ================= */
-let genBusy = false, aiOK = false;
+let genBusy = false, aiOK = false, autoGenFor = null;
 async function genQuestions(n = 40, quiet = false) {
   if (genBusy) return; if (!sampleApi) { if (!quiet) toast("Claude isn't available in this view, so the built-in bank is all there is."); return; }
   genBusy = true; if (!quiet) render();
@@ -2577,6 +2581,7 @@ function phoneCard(id) {
   if (me?.out) return w("You're out", "Watch the rest on the TV.");
   if (S.phase !== "vote") return w("Look at the TV", ["final", "finalIntro", "winner"].includes(S.phase) ? "There are no more votes this game." : "Your phone switches to voting by itself.");
   if (!line().some(p => p.id === id)) return w("The other team is voting", "Look at the TV.");
+  if (S.cutN) return w("Votes are in", "The host is settling a tie.");
   return {t: "vote", k: ballotKey() + "-" + (S.cutN || 0), team: TM(), opts: line().filter(p => p.id !== id).map(p => [p.id, p.name]), done: !!validBallots()[id]};
 }
 function phoneVote(id, m) {
@@ -2588,6 +2593,11 @@ function phoneAdd(name) {
   let p = S.players.find(x => !x.name.trim() && document.activeElement?.dataset?.pid !== x.id);
   if (!p) { if (S.players.length >= 30) return null; S.players.push(p = {id: uid(), name: "", members: "", out: false}); }
   p.name = name; S.rev++; commit(); render(); return p.id;
+}
+// Votes are private, so starting a game removes the last one's ballots (not before, or Undo would lose a vote in progress).
+function dropBallots(old) {
+  try { Object.keys(localStorage).filter(k => k.startsWith(LS_BALLOT)).forEach(k => localStorage.removeItem(k)); } catch {}
+  if (db && old?.gid) for (let r = 1; r <= old.round; r++) for (const t of old.tm ? ["a", "b"] : [""]) db.doc(`ballots/${old.gid}-r${r}${t}`).delete?.()?.catch?.(e => console.warn(e));
 }
 async function clearBallot(voter) { const next = {...ballots}; delete next[voter]; if (!(await writeBallots(next))) toast("Couldn't clear that ballot. Try again."); else toast(`${pName(voter)} can vote again.`); }
 
@@ -2657,6 +2667,7 @@ function setupRound() {
   S.votes = {}; S.tie = null; S.elim = null; S.flash = null; S.endReason = null;
   S.phase = "intro";
 }
+const nextCuts = owed => Math.max(1, Math.min(1 + owed, line().length - (TM() ? 1 : 2))); // how many a skipped vote can really cost
 const skipKey = () => TM() && S.side ? S.side : "x";
 function openVote(side) {
   S.side = side || S.side; if (!side && !TM()) S.side = null; S.phase = "vote"; S.votes = {}; S.tally = null; S.ballotsIn = 0; S.tie = null; S.flash = null; S.elim = null; S.skipped = false;
@@ -2677,7 +2688,7 @@ const A = {
     S.players = S.players.filter(p => p.name.trim()).map(p => ({...p, name: p.name.trim(), members: (p.members || "").trim(), out: false, outRound: null}));
     if (S.players.length < 2) return toast("Add at least two contestants.");
     if (TM()) { S.players.forEach((p, i) => { if (p.team !== "a" && p.team !== "b") p.team = i % 2 ? "b" : "a"; }); if (!teamLine("a").length || !teamLine("b").length) return toast("Each team needs at least one player."); }
-    S.round = 1; S.total = 0; S.pots = {a: 0, b: 0}; S.skip = {}; S.need = 1; S.cutN = 0; S.skipped = false; S.stats = {}; S.roundLog = []; S.double = false; S.final = null; S.winner = null; S.gid = uid();
+    dropBallots(S.old); S.old = null; S.round = 1; S.total = 0; S.pots = {a: 0, b: 0}; S.skip = {}; S.need = 1; S.cutN = 0; S.skipped = false; S.stats = {}; S.roundLog = []; S.double = false; S.final = null; S.winner = null; S.gid = uid();
     S.side = TM() ? "a" : null;
     if (!TM() && active().length === 2) S.double = !!S.settings.doubleRound;
     setupRound();
@@ -2820,7 +2831,12 @@ const A = {
     else S.timer.left = Math.max(0, S.timer.left + sec * 1000);
   },
   revive(id) { const p = pById(id); if (!p) return; p.out = false; p.outRound = null; if (S.round) stat(S.round, id); if (S.elim === id && S.phase === "reveal") { S.cutN = Math.max(0, (S.cutN || 0) - 1); if (!S.cutN) S.tally = null; S.elim = null; S.phase = "vote"; } },
-  remove(id) { const p = pById(id); if (!p || p.out) return; if (TM() ? teamLine(p.team).length <= 1 : active().length <= 2) return toast(TM() ? "Each team needs at least one player." : "Two players must stay in for the head-to-head."); p.out = true; p.outRound = S.round; if (S.turn === id) nextTurn(); },
+  remove(id) { const p = pById(id); if (!p || p.out) return; if (TM() ? teamLine(p.team).length <= 1 : active().length <= 2) return toast(TM() ? "Each team needs at least one player." : "Two players must stay in for the head-to-head."); p.out = true; p.outRound = S.round; if (S.turn === id) nextTurn();
+    if (S.phase === "vote") { // nobody left to spare: end the vote instead of cutting the last pair
+      const spare = line().length - (TM() ? 1 : 2); S.tie = null;
+      if (spare <= 0) { S.need = S.cutN || 0; S.skipped = true; S.elim = null; S.phase = "reveal"; S.flash = {k: "skip", at: now()}; }
+      else S.need = Math.max(1, Math.min(S.need || 1, (S.cutN || 0) + spare));
+    } },
   setTeam(id) { const p = pById(id); if (p) p.team = p.team === "b" ? "a" : "b"; },
   setMode(on) { S.settings.teams = !!on; if (on) S.players.forEach((p, i) => { if (p.team !== "a" && p.team !== "b") p.team = i % 2 ? "b" : "a"; }); },
   adjPotA(d) { S.pots.a = Math.max(0, S.pots.a + d); },
@@ -2870,7 +2886,7 @@ function renderBooth() {
     body = `<div class="panel"><h2>Pass-around phone</h2><p class="note">${msg}</p><p class="note">Keep this page open. It switches to voting by itself when the host opens the vote.</p></div>`;
   } else if (boothSel.done) {
     const more = ps.some(p => !vb[p.id] && p.id !== boothSel.done);
-    body = `<div class="panel passing"><h2>${more ? "Pass the phone" : "Hand the phone to the host"}</h2><p class="note">${esc(pName(boothSel.done))}'s vote is saved and secret.</p>${more ? `<b class="passn">${Math.max(1, Math.ceil((boothSel.until - now()) / 1000))}</b>` : ""}</div>`;
+    body = `<div class="panel passing"><h2>${more ? "Pass the phone" : "Hand the phone to the host"}</h2><p class="note">${esc(pName(boothSel.done))}'s vote is saved.</p>${more ? `<b class="passn">${Math.max(1, Math.ceil((boothSel.until - now()) / 1000))}</b>` : ""}</div>`;
   } else if (!boothSel.voter) {
     const left = ps.filter(p => !vb[p.id]);
     body = left.length
@@ -2879,9 +2895,9 @@ function renderBooth() {
   } else if (!boothSel.target) {
     body = `<div class="panel"><h2>${esc(pName(boothSel.voter))}, who should leave ${TM() ? "your team" : "the line"}?</h2><div class="vlist">${ps.filter(p => p.id !== boothSel.voter).map(p => `<button class="vbtn out" data-booth="target" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div><button class="ghost-cta" data-booth="back">That's not me, go back</button></div>`;
   } else {
-    body = `<div class="panel" style="text-align:center"><h2>Vote ${esc(pName(boothSel.target))} out?</h2><p class="note">Voting as ${esc(pName(boothSel.voter))}. Once it's cast, nobody but the host can see it.</p><button class="big-cta" data-booth="confirm" ${casting ? "disabled" : ""}>${casting ? "Saving…" : "Cast my vote"}</button><button class="ghost-cta" data-booth="back">Change my vote</button></div>`;
+    body = `<div class="panel" style="text-align:center"><h2>Vote ${esc(pName(boothSel.target))} out?</h2><p class="note">Voting as ${esc(pName(boothSel.voter))}. Once it's cast, it leaves this screen.</p><button class="big-cta" data-booth="confirm" ${casting ? "disabled" : ""}>${casting ? "Saving…" : "Cast my vote"}</button><button class="ghost-cta" data-booth="back">Change my vote</button></div>`;
   }
-  app.innerHTML = `<div class="booth"><div class="bhead"><b class="lit-cyan">${esc(S.title || "Loosest Link")}</b>${syncChip()}</div>${body}<p class="note" style="text-align:center">Only the host can see the votes.</p></div>`;
+  app.innerHTML = `<div class="booth"><div class="bhead"><b class="lit-cyan">${esc(S.title || "Loosest Link")}</b>${syncChip()}</div>${body}<p class="note" style="text-align:center">Votes leave this screen once they're cast. Please don't leave this page.</p></div>`;
 }
 async function boothClick(d) {
   const k = d.booth;
@@ -3049,14 +3065,14 @@ function renderHost() {
         return `<div class="vote-row"><div><div class="vn">${esc(pName(id))}${rk.any && id === rk.strong ? `<span class="badge s">Strongest</span>` : rk.any && id === rk.weak ? `<span class="badge w">Weakest</span>` : ""}</div><div class="vs">${s.c} right · ${s.w + s.p} wrong · banked ${esc(fmt(s.b))}</div></div>
         <div class="stepper"><button data-vote="${esc(id)}" data-d="-1" aria-label="Remove a vote from ${esc(pName(id))}">−</button><span class="ledwin"><b class="led">${tot(id)}</b></span><button data-vote="${esc(id)}" data-d="1" aria-label="Add a vote for ${esc(pName(id))}">+</button></div></div>`; }).join("");
       const booth = `<div class="panel"><h3>${window.Phones ? "Phone votes" : "Pass-around phone"} <small>${inN} of ${ids.length} ballots in</small></h3>
-        ${window.Phones ? `<p class="note">Everyone votes on their own phone. Only you can see the votes. If someone has no phone, tap + for them.</p>` : `<p class="note">Open this game on your own phone, tap <b>Pass-around phone</b>, and hand it to the first voter. After each vote there are 3 seconds to pass it on. Only you can see the votes.</p>`}
+        ${window.Phones ? `<p class="note">Everyone votes on their own phone. Only this computer gets the votes. If someone has no phone, tap + for them.</p>` : `<p class="note">Open this game on your own phone, tap <b>Pass-around phone</b>, and hand it to the first voter. After each vote there are 3 seconds to pass it on. The phone is signed in as you, so lock it to this page first: <b>Guided Access</b> on iPhone, <b>app pinning</b> on Android.</p>`}
         <div class="histlist" style="max-height:none">${ids.map(id => `<div><span>${esc(pName(id))}</span><span>${vb[id] ? `voted ✓ <button class="pick" style="padding:4px 8px;margin-left:6px" data-clearballot="${esc(id)}">Let them revote</button>` : "waiting…"}</span></div>`).join("")}</div>
         <label class="tog"><input type="checkbox" id="s-showTally" data-s="showTally" ${S.settings.showTally ? "checked" : ""}> Show the vote counts on the big screen at the reveal</label></div>`;
       const tie = S.tie ? `<div class="panel"><h3 class="lit-gold">It's a tie</h3><p class="note">The strongest player this round, <b class="lit-cyan">${esc(pName(rk.strong))}</b>, has the casting vote. Who goes?</p><div class="choice">${S.tie.map(id => `<button data-elim="${esc(id)}">${esc(pName(id))}</button>`).join("")}</div></div>` : "";
       h = hostBar() + `<div class="hgrid"><div class="panel">${TM() ? `<p class="note">Only <b class="tname-${S.side}">${esc(teamName(S.side))}</b> votes now, for one of their own teammates.</p>` : ""}${(S.need || 1) > 1 ? `<p class="note lit-gold" style="font-size:18px"><b>This vote cuts ${S.need} links</b> because last round's vote was skipped. The ${S.need} players with the most votes go, one reveal at a time.</p>` : ""}${S.cutN ? `<p class="note">${S.cutN} of ${S.need} cut so far.</p>` : ""}<h3>The votes <small>${total} of ${ids.length} in · only you can see this</small></h3><p class="note">${window.Phones ? "Phone votes" : "Votes from the pass-around phone"} count by themselves. Voting on paper instead? Tap + for each vote.</p>${rows}
         ${total > ids.length ? `<p class="note lit-red">That's more votes than players. Check the count.</p>` : ""}
         <button class="big-cta" data-act="reveal" ${total || S.cutN ? "" : "disabled"}>Reveal who's out on the big screen</button>
-        ${S.cutN ? "" : `<button class="ghost-cta" data-confirm="skipVote">Skip this vote: nobody leaves, next round's vote cuts ${(S.need || 1) + 1}</button>`}</div><div style="display:grid;gap:14px;align-content:start">${tie}${booth}<div class="panel"><h3>Round stats</h3>${playerTable(S.round)}</div></div></div>`; break;
+        ${S.cutN ? "" : `<button class="ghost-cta" data-confirm="skipVote">Skip this vote: nobody leaves, next round's vote cuts ${nextCuts(S.need || 1)}</button>`}</div><div style="display:grid;gap:14px;align-content:start">${tie}${booth}<div class="panel"><h3>Round stats</h3>${playerTable(S.round)}</div></div></div>`; break;
     }
     case "reveal": {
       const n = active().length;
@@ -3107,8 +3123,8 @@ function hostLobby() {
   if (tm) S.players.forEach((p, i) => { if (p.team !== "a" && p.team !== "b") p.team = i % 2 ? "b" : "a"; });
   const rows = S.players.map((p, i) => `<div class="prow">
     <span class="idx">${i + 1}</span>
-    <input class="fld" id="pn-${esc(p.id)}" data-pid="${esc(p.id)}" data-f="name" value="${esc(p.name)}" placeholder="${tm ? "Player name" : "Player or team name"}" autocomplete="off" enterkeyhint="next">
-    ${tm ? `<button class="tbtn-team ${p.team}" data-team="${esc(p.id)}" aria-label="Team for row ${i + 1}, tap to switch">${esc(teamName(p.team))}</button>` : `<input class="fld mem" id="pm-${esc(p.id)}" data-pid="${esc(p.id)}" data-f="members" value="${esc(p.members || "")}" placeholder="Team members (optional)" autocomplete="off">`}
+    <input class="fld" id="pn-${esc(p.id)}" data-pid="${esc(p.id)}" data-f="name" aria-label="Player ${i + 1}" value="${esc(p.name)}" placeholder="${tm ? "Player name" : "Player or team name"}" autocomplete="off" enterkeyhint="next">
+    ${tm ? `<button class="tbtn-team ${p.team}" data-team="${esc(p.id)}" aria-label="Team for row ${i + 1}, tap to switch">${esc(teamName(p.team))}</button>` : `<input class="fld mem" id="pm-${esc(p.id)}" data-pid="${esc(p.id)}" data-f="members" aria-label="Team members for row ${i + 1}" value="${esc(p.members || "")}" placeholder="Team members (optional)" autocomplete="off">`}
     <div class="rowbtns"><button class="icobtn" data-move="${esc(p.id)}" data-d="-1" aria-label="Move up">↑</button><button class="icobtn" data-move="${esc(p.id)}" data-d="1" aria-label="Move down">↓</button><button class="icobtn" data-del="${esc(p.id)}" aria-label="Remove">✕</button></div>
   </div>`).join("");
   const named = S.players.filter(p => p.name.trim()).length;
@@ -3120,8 +3136,8 @@ function hostLobby() {
     <div class="panel">
       <h3>Contestants <small>${tm ? `${esc(teamName("a"))} ${nA} · ${esc(teamName("b"))} ${nB}` : named + " ready"} · seating order sets who answers first</small></h3>
       <div class="choice" style="margin-bottom:10px"><button class="${tm ? "" : "on"}" data-act="modeSolo" style="font-size:18px">Everyone for themselves</button><button class="${tm ? "on" : ""}" data-act="modeTeams" style="font-size:18px">Two teams</button></div>
-      <input class="fld" id="gtitle" data-s="title" value="${esc(S.title)}" placeholder="Game title on the big screen" style="font-weight:700">
-      ${tm ? `<div class="teamnames"><input class="fld tname-a" id="s-tA" data-s="tA" value="${esc(S.settings.tA || "")}" placeholder="Team Ice" maxlength="24" style="font-weight:800"><input class="fld tname-b" id="s-tB" data-s="tB" value="${esc(S.settings.tB || "")}" placeholder="Team Blaze" maxlength="24" style="font-weight:800"></div>
+      <input class="fld" id="gtitle" aria-label="Game title" data-s="title" value="${esc(S.title)}" placeholder="Game title on the big screen" style="font-weight:700">
+      ${tm ? `<div class="teamnames"><input class="fld tname-a" id="s-tA" aria-label="First team name" data-s="tA" value="${esc(S.settings.tA || "")}" placeholder="Team Ice" maxlength="24" style="font-weight:800"><input class="fld tname-b" id="s-tB" aria-label="Second team name" data-s="tB" value="${esc(S.settings.tB || "")}" placeholder="Team Blaze" maxlength="24" style="font-weight:800"></div>
       <p class="note">Each team plays its own timed round and banks into its own pot. Tap the team button on a row to move that player across.</p>` : ""}
       ${rows || `<p class="note">No one in the line yet. Add a player or team for each contestant. Enter a team name and its members if you're playing in teams.</p>`}
       <p class="note">Type a name in each row you need. Rows left blank are skipped when the game starts.</p>
@@ -3241,8 +3257,9 @@ app.addEventListener("keydown", e => {
   if (VIEW() === "host" && e.key === "Enter" && e.target.dataset?.f === "name") { e.preventDefault(); const ins = [...document.querySelectorAll('[data-f="name"]')]; const nx = ins[ins.indexOf(e.target) + 1]; if (nx) nx.focus(); else e.target.blur(); }
 });
 document.addEventListener("keydown", e => {
-  if (VIEW() !== "host" || e.target.closest?.("input,select,textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (VIEW() !== "host" || e.target.closest?.("input,select,textarea") || e.metaKey || e.ctrlKey || e.altKey || e.repeat || document.querySelector("dialog[open]")) return;
   const k = e.key.toLowerCase();
+  if (k === " " && e.target.closest?.("button,a,summary")) return; // the focused control gets its own key
   if (k === "escape" && fixOpen) { fixOpen = false; render(); return; }
   if (fixOpen) return;
   if (S.phase === "round") {
@@ -3389,7 +3406,7 @@ function renderScreen() {
       if (S.skipped) { body = `<div class="stage full"><div class="main" style="grid-template-rows:1fr"><div class="hero">
         <div class="kicker">No one leaves${TM() ? " " + esc(teamName(S.side)) : ""}</div>
         <div class="huge slam"><span class="lit-ice">Vote</span> <span class="lit-gold">skipped</span></div>
-        <div class="sub">The chain holds for now. Next round's vote cuts <b>${(S.skip?.[skipKey()] || 0) + 1}</b> links.</div>
+        <div class="sub">The chain holds for now. ${(n => `Next round's vote cuts <b>${n}</b> link${n === 1 ? "" : "s"}.`)(nextCuts(S.skip?.[skipKey()] || 0))}</div>
       </div></div>${podsHTML(null, {list: line()})}</div>`; break; }
       body = `<div class="stage full"><div class="main" style="grid-template-rows:1fr"><div class="hero">
         <div class="kicker">${(S.cutN || 1) > 1 ? "And the next link to go" : "The chain breaks at"}</div>
@@ -3652,7 +3669,7 @@ async function boot() {
   if (v === "host" && !qLoaded) loadQuestions().then(() => { if (VIEW() === "host" && S.phase === "lobby") render(); });
   if (connectedFor === null && (v === "host" || v === "screen" || v === "booth")) { connectedFor = v; connect(v); }
 }
-window.__btc = {get S() { return S; }, act, undo: doUndo, get undoLen() { return undo.length; }, get used() { return used.size; }, get fx() { return FX.count; }};
+if (window.LOCAL_TEST) window.__btc = {get S() { return S; }, act, undo: doUndo, get undoLen() { return undo.length; }, get used() { return used.size; }, get fx() { return FX.count; }};
 requestAnimationFrame(frame);
 // Backup for the round-end check: animation frames stop when a tab is hidden or minimised, timers keep going.
 setInterval(() => {
@@ -3865,6 +3882,7 @@ function freshState(keep) {
 }
 function sane(s) {
   if (!(s && typeof s === "object" && s.phase && Array.isArray(s.teams) && s.teams.length === 2)) return null;
+  s = window.scrub(s);
   // Repair saved games from older versions so a missing field can never break drawing.
   const d = freshState();
   s.teams = s.teams.map((t, i) => ({...d.teams[i], ...(t && typeof t === "object" ? t : {}), id: i ? "B" : "A", name: typeof t?.name === "string" && t.name ? t.name : d.teams[i].name, members: typeof t?.members === "string" ? t.members : "", score: Number.isFinite(+t?.score) ? +t.score : 0}));
@@ -3883,7 +3901,7 @@ const hPreset = () => HIVE_PRESETS[S.settings.hive] || HIVE_PRESETS.std;
 const hMult = () => hPreset().m;
 const hTotal = () => hPreset().endless ? 0 : hMult().length;
 const mult = () => (S.H?.extra && !hPreset().endless) ? hMult()[hMult().length - 1] : (hMult()[((S.H?.round || 1) - 1) % hMult().length] || 1);
-const lTotal = () => +S.settings.linkRounds || 0;
+const lTotal = () => +S.settings.linkRounds ? +S.settings.linkRounds + (S.L?.extra || 0) : 0;
 const ofTotal = (n, tot) => tot ? `${n} of ${tot}` : `${n}`;
 
 /* ================= content ================= */
@@ -3906,7 +3924,7 @@ function pickFrom(list, cur) {
 function mergeGen(g) {
   const seen = new Set(allL().map(x => x.id).concat(allH().map(x => x.id)));
   for (const x of g?.L || []) if (x?.id && Array.isArray(x.w) && !seen.has(x.id)) { GEN.L.push({id: x.id, w: x.w.map(String)}); seen.add(x.id); }
-  for (const x of g?.H || []) if (x?.id && x.q && Array.isArray(x.a) && !seen.has(x.id)) { GEN.H.push({id: x.id, q: String(x.q), a: x.a}); seen.add(x.id); }
+  for (const x of g?.H || []) if (x?.id && x.q && Array.isArray(x.a) && !seen.has(x.id)) { GEN.H.push({id: x.id, q: String(x.q), a: x.a.filter(Array.isArray).map(y => [String(y[0]), +y[1] || 0])}); seen.add(x.id); }
 }
 
 /* ================= sync ================= */
@@ -3932,7 +3950,7 @@ let usedT;
 function saveUsed() { lsSet(LS_USED, [...used]); if (!usedRef) return; clearTimeout(usedT); usedT = setTimeout(() => usedRef.set({ids: [...used].slice(-5000)}).catch(console.warn), 1500); }
 async function saveGen() { lsSet(LS_GEN, GEN); if (genRef) { try { await genRef.set({L: GEN.L.slice(-400), H: GEN.H.slice(-400)}); } catch (e) { console.warn(e); } } }
 function adopt(d) {
-  if (!sane(d)) return false;
+  if (!(d = sane(d))) return false;
   if (VIEW() === "screen" && d.rev === S.rev && JSON.stringify(d) === JSON.stringify(S)) return false;
   if (VIEW() !== "host" && (d.rev || 0) < (S.rev || 0) && (S.rev || 0) - (d.rev || 0) < 1e6) return false;
   S = d; lsSet(LS_KEY, S); return true;
@@ -4099,7 +4117,7 @@ const A = {
   setControl(t) { if (S.phase === "links" && S.L) { if (S.L.control !== t && S.L.active != null) startClock(); S.L.control = t; } },
   timeUp() { const c = S.L?.clock; if (S.phase !== "links" || !c || !c.running || clockLeft(c) > 0) return; if (S.L.active == null) { S.L.clock = {running: false, endsAt: 0, left: 0, total: c.total}; return; } A.lWrong(true); },
   lClock() { const c = S.L?.clock; if (S.phase !== "links") return; if (!c) return startClock(); if (c.running) S.L.clock = {...c, running: false, left: clockLeft(c)}; else if (c.left > 0) S.L.clock = {...c, running: true, endsAt: now() + c.left}; else startClock(); },
-  adjScore(t, d) { team(t).score = Math.max(0, team(t).score + d); },
+  adjScore(t, d) { team(t).score = Math.max(0, team(t).score + d); if (S.phase === "over") A.finish(); },
   nextLadder() { if (lTotal() && S.L.round >= lTotal()) return A.finish(); S.L.round++; S.L.control = S.L.round % 2 ? "A" : "B"; newLadder(); },
   startHive() { S.recorded = false; S.game = "hive"; S.phase = "hive"; S.teams.forEach(t => t.score = 0); S.winner = null; S.L = null; S.H = {round: 1}; if (!newBoard()) S.phase = "lobby"; },
   hReveal(i) {
@@ -4124,7 +4142,7 @@ const A = {
     if (S.winner) m[S.winner] = (m[S.winner] || 0) + 1; m.games.push({g: S.game, w: S.winner, s: [a.score, b.score]}); S.recorded = true;
   },
   resetMatch() { S.match = {A: 0, B: 0, games: []}; },
-  extraRound() { if (S.phase !== "over") return; S.phase = S.game; S.winner = null; S.flash = null; if (S.game === "links") { S.L.round++; if (lTotal()) S.settings.linkRounds = Math.max(lTotal(), S.L.round); S.L.control = S.teams[0].score <= S.teams[1].score ? "A" : "B"; newLadder(); } else { S.H.round++; S.H.extra = true; newBoard(); } },
+  extraRound() { if (S.phase !== "over") return; S.phase = S.game; S.winner = null; S.flash = null; if (S.game === "links") { S.L.round++; if (lTotal() && S.L.round > lTotal()) S.L.extra = S.L.round - +S.settings.linkRounds; S.L.control = S.teams[0].score <= S.teams[1].score ? "A" : "B"; newLadder(); } else { S.H.round++; S.H.extra = true; newBoard(); } },
   playAgain() { if (S.game === "hive") A.startHive(); else A.startLinks(); },
   toLobby() { const k = freshState(S); k.rev = S.rev; S = k; }
 };
@@ -4223,7 +4241,7 @@ function hostLinks() {
 }
 function hostHive() {
   const H = S.H, m = mult(), b = H.board;
-  const list = b.a.map((x, i) => `<button class="ans ${H.shown[i] ? "on" : ""}" data-act="hReveal" data-args="[${i}]" ${H.shown[i] ? "disabled" : ""}><span class="n">${i + 1}</span>${esc(x[0])}<b class="num">${x[1] * m}</b></button>`).join("");
+  const list = b.a.map((x, i) => `<button class="ans ${H.shown[i] ? "on" : ""}" data-act="hReveal" data-args="[${i}]" ${H.shown[i] ? "disabled" : ""}><span class="n">${i + 1}</span>${esc(x[0])}<b class="num">${+x[1] * m || 0}</b></button>`).join("");
   const strikes = `<div class="strk">${[1, 2, 3].map(n => `<i class="${H.strikes >= n ? "on" : ""}">✕</i>`).join("")}</div>`;
   let ctrl = "";
   if (H.sub === "faceoff") ctrl = `<h3>Face-off<small>Reveal what the two buzzers say, then pick who plays</small></h3>
@@ -4327,8 +4345,9 @@ app.addEventListener("change", e => {
   S.rev++; commit(); render();
 });
 document.addEventListener("keydown", e => {
-  if (VIEW() !== "host" || e.target.closest?.("input,select,textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (VIEW() !== "host" || e.target.closest?.("input,select,textarea") || e.metaKey || e.ctrlKey || e.altKey || e.repeat || document.querySelector("dialog[open]")) return;
   const k = e.key.toLowerCase();
+  if (k === " " && e.target.closest?.("button,a,summary")) return;
   if (k === "escape" && fixOpen) { fixOpen = false; render(); return; }
   if (fixOpen) return;
   if (k === "z") return doUndo();
@@ -4374,7 +4393,7 @@ function screenHive(f, isNew) {
   const newBoardShown = prevShownId !== b.id;
   const slots = b.a.map((x, i) => {
     const on = H.shown[i], flip = on && !newBoardShown && prevShown && prevShown[i] === false;
-    return on ? `<div class="slot on ${flip ? "flip" : ""}" data-i="${i}"><span class="sa">${esc(x[0])}</span><span class="sp">${x[1]}</span></div>` : `<div class="slot ${H.sub === "award" ? "late" : ""}" data-i="${i}"><span class="sn">${i + 1}</span></div>`;
+    return on ? `<div class="slot on ${flip ? "flip" : ""}" data-i="${i}"><span class="sa">${esc(x[0])}</span><span class="sp">${+x[1] || 0}</span></div>` : `<div class="slot ${H.sub === "award" ? "late" : ""}" data-i="${i}"><span class="sn">${i + 1}</span></div>`;
   }).join("");
   prevShown = [...H.shown]; prevShownId = b.id;
   const ctl = H.sub === "steal" ? H.stealer : H.playing;
@@ -4463,7 +4482,7 @@ setInterval(() => {
   $(v === "host" ? "#lhclock" : "#lclock")?.classList.toggle("low", !!c && c.running && t <= 5000);
   if (v === "host" && c?.running && t <= 0) act("timeUp");
 }, 200);
-window["__" + SLOT] = {get S() { return S; }, act, undo: doUndo, get undoLen() { return undo.length; }, get loaded() { return loaded; }, targets, worth};
+if (window.LOCAL_TEST) window["__" + SLOT] = {get S() { return S; }, act, undo: doUndo, get undoLen() { return undo.length; }, get loaded() { return loaded; }, targets, worth};
 return {
   show(v) { curView = v; lastPhase = null; fixOpen = false; boot(); },
   hide() { if (curView === "host" && S.L?.clock?.running) act("lClock"); curView = ""; app.innerHTML = ""; FX.stopConfetti(); },
@@ -4744,7 +4763,8 @@ window.Phones = (() => {
       if (m.a !== "join") return void link.send(pid, {t: "join"});
       const name = cleanName(m.name);
       if (!nameKey(name)) return void link.send(pid, {t: "join", msg: "Type your name."});
-      if (roster.some(y => nameKey(y.name) === nameKey(name))) return void link.send(pid, {t: "join", msg: "Someone already has that name. Add a letter."});
+      if (roster.some(y => nameKey(y.name) === nameKey(name))) return void link.send(pid, {t: "join", msg: "Another phone already has that name. Pick a different one, or ask the host to remove the old phone."});
+      if (roster.length >= MAX) { const old = roster.filter(y => !here(y)).sort((a, b) => (seen[a.pid] || 0) - (seen[b.pid] || 0))[0]; if (old) roster = roster.filter(y => y !== old); } // forget a phone from an earlier night
       if (roster.length >= MAX) return void link.send(pid, {t: "join", msg: "The room is full."});
       roster.push(x = {pid, name, seats: {}}); save();
     }
@@ -4824,7 +4844,7 @@ window.Play = (() => {
     else if (t === "ask") b = `<h2 class="phq">${esc(c.q)}</h2><div class="vlist">${list(c.o).map((o, i) => `<button class="vbtn opt" data-c="${i}"><i>${"ABCD"[i]}</i>${esc(o)}</button>`).join("")}</div>`;
     else if (t === "tank") b = `<div class="panel"><h2>${c.risk ? "Grab a tank" : "Puncture a tank"}</h2><p class="note">${c.risk ? "You're safe if nobody else grabs yours and it isn't punctured." : "You got it right. Pick one to puncture."}</p><div class="tankpick">${Array.from({length: Math.min(6, +c.n || 0)}, (_, i) => `<button class="vbtn" data-c="${i}">${i + 1}</button>`).join("")}</div></div>`;
     else b = `<div class="panel"><h2>${esc(c.h)}</h2><p class="note">${esc(c.p)}</p></div>`;
-    app.innerHTML = `<main class="booth"><div class="bhead"><h1>${esc(c?.name || "Game Night")}</h1><span class="num" id="ptime">${until && !c.done ? mmss(until - now()) : ""}</span></div><p class="note" id="pconn" role="status">${conn()}</p>${b}</main>`;
+    app.innerHTML = `<div class="booth"><div class="bhead"><b>${esc(c?.name || "Game Night")}</b><span class="num" id="ptime">${until && !c.done ? mmss(until - now()) : ""}</span></div><p class="note" id="pconn" role="status">${conn()}</p>${b}</div>`;
     if (t !== "join") { const h = app.querySelector("h2"); if (h) { h.tabIndex = -1; } }
   }
   const conn = () => !live ? "Reconnecting. Keep this page open." : c && now() - at > 22000 ? "Can't reach the host right now. Still trying." : "";
@@ -4841,9 +4861,9 @@ window.Play = (() => {
   });
   async function start(where) {
     j = where; document.title = "Game Night phone"; draw();
-    if (!window.isSecureContext) { app.innerHTML = `<main class="booth"><div class="panel"><h2>Use the https link</h2><p class="note">Ask the host for the link again.</p></div></main>`; return; }
+    if (!window.isSecureContext) { app.innerHTML = `<div class="booth"><div class="panel"><h2>Use the https link</h2><p class="note">Ask the host for the link again.</p></div></div>`; return; }
     const me = lsGet("gn-me-" + j.room), go = saved => linkPhone({...j, saved, onMsg, onState: n => { const was = live; live = n; if (n && !was) send({a: "hi", need: 1}); if (!!n !== !!was) draw(); }});
-    try { try { link = await go(me?.saved); } catch { link = await go(null); } } catch { app.innerHTML = `<main class="booth"><div class="panel"><h2>That link didn't work</h2><p class="note">Scan the code on the TV again.</p></div></main>`; return; }
+    try { try { link = await go(me?.saved); } catch { link = await go(null); } } catch { app.innerHTML = `<div class="booth"><div class="panel"><h2>That link didn't work</h2><p class="note">Scan the code on the TV again.</p></div></div>`; return; }
     lsSet("gn-me-" + j.room, {...me, saved: link.saved});
     let i = 0;
     setInterval(() => { if (++i % 10 === 0) { if (sent && now() - sent.at > 1500) { sent.at = now(); send(sent); } else if (i % 20 === 0 || !c) send({a: "hi", need: !c || now() - at > 12000 ? 1 : 0}); }
@@ -4880,7 +4900,7 @@ window.SUB = (() => {
   const app = $("#app-sub");
   let curView = "", db = null, ref = null, connected = false, S, MC = [], GEN = [], used = new Set(), loaded = false, sampleApi = null, genBusy = false, lastPhase = null, undo = [];
   const fresh = k => ({rev: k?.rev || 0, phase: "lobby", ps: k?.ps || [], rounds: k?.rounds || 8, sec: k?.sec || 15, order: [], turn: 0, passUntil: 0, hold: false, round: 0, q: null, ans: {}, kick: {}, own: !!window.Phones, risk: [], picks: {}, res: null, endsAt: 0, k: "", win: [], timed: false});
-  const sane = s => s && typeof s === "object" && Array.isArray(s.ps) && s.phase ? {...fresh(), ...s, ps: s.ps.filter(p => p?.id && typeof p.name === "string"), ...(["ask", "tank", "rise"].includes(s.phase) && !s.order?.length ? {phase: "lobby"} : {})} : null;
+  const sane = s => s && typeof s === "object" && Array.isArray(s.ps) && s.phase ? {...fresh(), ...(s = window.scrub(s)), ps: s.ps.filter(p => p?.id && typeof p.name === "string"), ...(["ask", "tank", "rise"].includes(s.phase) && !s.order?.length ? {phase: "lobby"} : {})} : null;
   S = sane(lsGet(LS_SUB)) || fresh();
   let bc = null; try { bc = new BroadcastChannel("party-sub"); } catch {}
   const OPEN = ["ask", "tank", "rise"], isOpen = () => OPEN.includes(S.phase);
@@ -4910,7 +4930,7 @@ window.SUB = (() => {
   const startTurn = () => { S.k = S.phase + S.round + "-" + S.turn + "-" + uid(); Object.assign(S, DiveRules.turnClock(now(), S.sec, S.own)); S.timed = false; S.hold = false; };
   const open = phase => { S.own = !!window.Phones; S.phase = phase; S.ans = {}; S.picks = {}; S.kick = {}; S.res = null; S.order = DiveRules.order(need().map(p => p.id), S.round); S.turn = 0; startTurn(); };
   const need = () => S.phase === "tank" ? S.ps.filter(p => S.risk.includes(p.id) || !p.out) : S.ps;
-  const got = () => Object.keys(S.phase === "tank" ? S.picks : S.ans).length;
+  const got = () => need().filter(p => answered(p.id)).length;
   const answered = id => (S.phase === "tank" ? S.picks : S.ans)[id] != null;
   const nextTurn = timed => { if (!S.own && S.turn + 1 < S.order.length) { S.turn++; startTurn(); } else A.close(timed); };
   const A = {
@@ -5004,7 +5024,7 @@ window.SUB = (() => {
   /* host */
   const turnText = () => S.own && !S.hold ? `Everyone answers on their own phone. ${got()} of ${need().length} in. It moves on when everyone has answered.` : S.hold ? "Paused. Click <b>Carry on</b> when you're ready." : `Pass the phone to <b>${esc(who()?.name)}</b>. It moves on by itself after each answer.`;
   function guide() {
-    const t = {lobby: S.own ? "Players join by scanning the code on the TV, or you can type names. Then click <b>Start the dive</b>." : "Type each player's name. Open this link on your phone, tap <b>Pass-around phone</b>, then click <b>Start the dive</b>.", ask: turnText(), asked: S.risk.length ? "Click the blue button. Everyone who missed it has to grab a tank." : "Nobody missed it. Click the blue button.", tank: turnText(), tanked: "Read out who lost air, then click the blue button.", riseIntro: "Last part: five questions to reach the surface. Click the blue button.", rise: turnText(), risen: "See who moved, then click the blue button.", over: "That's the game. Play again, or click <b>All games</b>."}[S.phase];
+    const t = {lobby: S.own ? "Players join by scanning the code on the TV, or you can type names. Then click <b>Start the dive</b>." : "Type each player's name. Open this link on your phone, tap <b>Pass-around phone</b> and lock it to that page, then click <b>Start the dive</b>.", ask: turnText(), asked: S.risk.length ? "Click the blue button. Everyone who missed it has to grab a tank." : "Nobody missed it. Click the blue button.", tank: turnText(), tanked: "Read out who lost air, then click the blue button.", riseIntro: "Last part: five questions to reach the surface. Click the blue button.", rise: turnText(), risen: "See who moved, then click the blue button.", over: "That's the game. Play again, or click <b>All games</b>."}[S.phase];
     return `<div class="nowbar" role="status"><span>Do this now</span><p>${t}</p></div>`;
   }
   const bar = () => `<div class="hbar"><div class="rd">Low Air<small>${S.phase === "lobby" ? "Setup" : /^ris/.test(S.phase) ? `To the surface${S.round ? `, ${S.round} of ${RISE_Q}` : ""}` : S.phase === "over" ? "Game over" : `Question ${S.round} of ${S.rounds}`}</small></div>${isOpen() ? `<div class="clock run"><span class="ledwin"><b class="led" id="subtime">${mmss(left())}</b></span><span class="st">${S.hold ? "Paused" : S.own ? "Answered" : passing() ? "Passing" : esc(who()?.name || "")}<br>${S.own ? got() : S.turn + 1} of ${S.own ? need().length : S.order.length}</span></div>` : ""}<span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn" data-s="undo" ${undo.length ? "" : "disabled"}>Undo</button>${S.phase !== "lobby" ? `<button class="tbtn danger" data-s="lobby">Setup</button>` : ""}</div>`;
@@ -5162,7 +5182,7 @@ window.Hub = (() => {
     if (view === "host") {
       app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
         <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, make it full screen, then click it once for sound.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
-        ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for Loosest Link votes and Low Air</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this, or the same code on the TV, with their phone camera and types their name. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p></section>`}</div>
+        ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for Loosest Link votes and Low Air</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this, or the same code on the TV, with their phone camera and types their name. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
         <h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><b>${g.name}</b><span>${g.how}</span><small>${g.who}</small><small>${g.phones}</small>${on ? `<em>Carry on your game</em>` : `<em>Play</em>`}</button>`; }).join("")}</div></div>`;
       $("#tvdot").textContent = ""; tvDot();
     } else if (view === "screen") app.innerHTML = `<div class="scr"><div class="substage"><div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">The host is picking a game</div></div></div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`;
