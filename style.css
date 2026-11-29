@@ -564,6 +564,7 @@ a.tbtn,a.tbtn:visited{color:var(--ice)}.qtab{line-height:1.4!important}
 .subrow{grid-template-columns:28px 1fr}.subctl button{font:600 16px/20px var(--body)}.diver.turn{border-color:var(--cyan);background:#24304f}
 .steps .panel{align-content:start}.subtop .kicker:last-child{font-size:calc(var(--u)*2.6)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+main{display:contents}
 #phonechip{position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:40;background:var(--panel2);border:1px solid var(--rule2);min-height:44px}
 #phones{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--panel);color:var(--ice);border:1px solid var(--rule2);border-radius:12px;padding:24px}
 #phones[open]{display:grid;gap:16px}#phones::backdrop{background:#0f0f10cc}#phones h2{margin:0;font:600 28px/32px var(--display)}
