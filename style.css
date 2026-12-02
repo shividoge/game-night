@@ -606,3 +606,4 @@ body.tvj{background:var(--ink)}
 .duel .cue{color:var(--gold)}.arrows{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.arrows .vbtn{text-align:center;font-size:40px;min-height:96px}
 .bat{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bat .vbtn{min-height:200px;text-align:center;touch-action:manipulation}
 
+.hitflash{animation:hitflash .35s var(--ease)}@keyframes hitflash{0%{background:#2b62f0}100%{background:var(--panel)}}

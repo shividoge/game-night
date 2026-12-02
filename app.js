@@ -4867,7 +4867,7 @@ window.Phones = (() => {
 window.Play = (() => {
   const app = $("#app-hub"); let link, c = null, until = 0, live = 0, at = 0, sent = null, sel = null, kick = null, key = "", j, err = "", typed = "", wl = null;
   const send = m => link?.send(m);
-  const act = m => { sent = {...m, a: "act", k: c.k, at: now()}; send(sent); draw(); };
+  const act = m => { sent = {...m, a: "act", k: c.k, at: now()}; send(sent); if (c.t !== "mo") draw(); }; // a controller screen keeps its own feedback
   let offset = 0, bestRtt = 1e9;
   function onMsg(m) {
     if (Array.isArray(m?.sync)) { const [t, h] = m.sync.map(Number), rtt = now() - t; if (rtt >= 0 && rtt < bestRtt) { bestRtt = rtt; offset = h - (t + rtt / 2); } return; } // keep the fastest round trip
@@ -4888,7 +4888,7 @@ window.Play = (() => {
     else if (t === "team") b = `<div class="panel"><h2>Pick your team</h2><p class="note">${c.cur ? "Tap the other team to switch. The host can move you too." : "Tap the team you're on."}</p><div class="vlist">${list(c.opts).map(([id, n]) => `<button class="vbtn ${id === c.cur ? "on" : ""}" data-opt="${esc(id)}" aria-pressed="${id === c.cur}">${esc(n)}${id === c.cur ? "<small>You're on this team</small>" : ""}</button>`).join("")}</div></div>`;
     else if (t === "mo") b = Pad.html(c);
     else if (t === "pick") b = `<div class="panel"><h2>Which one is you?</h2><p class="note">Tap your own name.</p>${opts(list(c.opts))}</div>`;
-    else if (sent) b = `<div class="panel"><h2>Sending</h2><p class="note">Hold on a second.</p></div>`;
+    else if (sent && t !== "mo") b = `<div class="panel"><h2>Sending</h2><p class="note">Hold on a second.</p></div>`;
     else if (c.done) b = `<div class="panel"><h2>${t === "vote" ? "Vote cast" : "Locked in"}</h2><p class="note">${t === "vote" ? "Only the host can see who you picked." : "Look at the TV."}</p></div>`;
     else if (t === "vote") { const who = list(c.opts).find(o => o[0] === sel); b = who ? `<div class="panel"><h2>Vote ${esc(who[1])} out?</h2><button class="big-cta" data-ok>Cast my vote</button>${back}</div>` : `<div class="panel"><h2>Who should leave ${c.team ? "your team" : "the line"}?</h2>${opts(list(c.opts), "out")}</div>`; }
     else if (t === "ask" && c.kick && kick == null) b = `<div class="panel"><h2>How hard do you kick?</h2><p class="note">You're ${+c.depth || 0} metres down. Right: you rise that far. Wrong: you sink half of it.</p><div class="vlist">${[10, 20, 30].map(n => `<button class="vbtn" data-kick="${n}">${n} metres</button>`).join("")}</div></div>`;
@@ -4957,13 +4957,16 @@ const Swing = {
   }
 };
 const Pad = (() => {
-  let on = false, got = false, buf = [], ori = null, base = null, onSwing = null, last = 0, pend = 0, loop = 0;
+  let on = false, got = false, buf = [], ori = null, base = null, onSwing = null, last = 0, rise = null, loop = 0;
   const askFirst = () => typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function"; // iPhone asks once, from a tap
   function listen() {
     if (on) return; on = true;
     addEventListener("devicemotion", e => { const r = e.rotationRate; if (!r || (r.alpha == null && r.beta == null)) return; got = true;
       const s = {t: performance.now(), a: r.alpha || 0, b: r.beta || 0, g: r.gamma || 0}; buf.push(s); while (buf.length && s.t - buf[0].t > 900) buf.shift();
-      if (!pend && Math.max(Math.abs(s.b), Math.abs(s.g)) > Swing.MIN && s.t - last > 450) pend = setTimeout(() => { pend = 0; const sw = Swing.detect(buf.filter(x => x.t > s.t - 250)); if (sw) { last = performance.now(); onSwing?.(sw); } }, 120); });
+      // fire the moment the swing has peaked, not after a fixed wait
+      const m = Math.max(Math.abs(s.b), Math.abs(s.g)); if (s.t - last < 450) return;
+      if (m > Swing.MIN && (!rise || m > rise.m)) rise = {m, t: s.t};
+      else if (rise && (m < rise.m * .6 || s.t - rise.t > 50)) { const sw = Swing.detect(buf.filter(x => x.t > rise.t - 250)); rise = null; if (sw) { last = s.t; onSwing?.(sw); } } });
     addEventListener("deviceorientation", e => { if (e.beta != null) ori = {b: e.beta, g: e.gamma}; });
   }
   async function enable() {
@@ -4985,7 +4988,7 @@ const Pad = (() => {
   }
   // Wire up one screen. `send(v)` delivers the result; it is called at most once per screen.
   function mount(c, root, send, offset) {
-    onSwing = null; cancelAnimationFrame(loop); let done = false; const once = v => { if (done) return; done = true; onSwing = null; navigator.vibrate?.(30); send(v); };
+    onSwing = null; cancelAnimationFrame(loop); let done = false; const once = v => { if (done) return; done = true; onSwing = null; navigator.vibrate?.(30); const p = root.querySelector(".panel"); if (p) { p.classList.add("hitflash"); const h = p.querySelector("h2"); if (h && (c.ev === "pong" || c.ev === "duel")) h.textContent = "Swung"; } send(v); };
     root.querySelector('[data-pad="motion"]')?.addEventListener("click", async () => { if (await enable()) { root.querySelector('[data-pad="motion"]')?.nextElementSibling?.remove(); root.querySelector('[data-pad="motion"]')?.remove(); } });
     const host = t => Date.now() - (performance.now() - t) + offset();
     if (c.ev === "practice") onSwing = s => { const o = root.querySelector("#padout"); if (o) o.textContent = `${ARROW[s.dir] || "↓"} ${Math.round(s.power * 100)}%`; };
@@ -5395,7 +5398,7 @@ window.MOT = (() => {
       if (g.wait || !g.ball) return pongServe(s, Math.max(now(), t)), commit();
       const h = R.pongHit(g.ball.t1, t, kind); if (h.q === "miss") return pongPoint(other(s));
       const fl = Math.max(650, 1500 - g.rally * 60 - (h.q === "perfect" ? 150 : 0)); g.rally++;
-      g.ball = {from: s, t0: g.ball.t1, t1: g.ball.t1 + fl, y0: g.ball.y1, y1: clamp(g.ball.y1 + h.angle * .6, -.45, .45), q: h.q}; g.hitter = other(s); g.k = key(); g.last = {hit: s, q: h.q, at: now()}; commit(); }
+      const t0 = now(); g.ball = {from: s, t0, t1: t0 + fl, y0: g.ball.y1, y1: clamp(g.ball.y1 + h.angle * .6, -.45, .45), q: h.q}; g.hitter = other(s); g.k = key(); g.last = {hit: s, q: h.q, at: now()}; commit(); }
   }
   // what each phone shows
   function card(id) {
@@ -5555,7 +5558,7 @@ window.MOT = (() => {
     // floor: a lit circle on a dark arena
     const [fx, fy, fs] = pr(0, 0, TL / 2), gl = cx.createRadialGradient(fx, fy, 0, fx, fy, fs * 4.2); gl.addColorStop(0, "#2a3346"); gl.addColorStop(1, C.ink); cx.fillStyle = gl; cx.fillRect(0, 0, W, H);
     poly([[-4, 0, -1.6], [4, 0, -1.6], [4, 0, 4.6], [-4, 0, 4.6]], null, "#ffffff10", 1);
-    const ball = g.ball, k = ball ? Math.max(0, Math.min(1.15, (T - ball.t0) / (ball.t1 - ball.t0))) : 0;
+    const ball = g.ball, raw = ball ? (T - ball.t0) / (ball.t1 - ball.t0) : 0, k = ball ? Math.max(0, Math.min(1.15, raw <= 1 ? raw : 1 + Math.max(0, T - ball.t1 - 250) / (ball.t1 - ball.t0))) : 0; // waits at the paddle for a swing that is still travelling
     const za = -.35, zb = TL + .35, pos = () => { const from = ball.from === "a" ? za : zb, to = ball.from === "a" ? zb : za, z = from + (to - from) * k, x = (ball.y0 + (ball.y1 - ball.y0) * k) * TW * 1.4;
       const bk = .72, h = k < bk ? .3 * (1 - k / bk) + .42 * Math.sin(Math.PI * k / bk) * .6 : .34 * Math.sin(Math.PI * Math.min(1, (k - bk) / (1 - bk + .3)));  // one bounce on the far side, then up to the paddle
       return [x, TH + Math.max(0, h), z]; };
@@ -5563,15 +5566,39 @@ window.MOT = (() => {
     const drawBall = () => { if (!ball) return; const [x, y, z] = pos(), [sx, sy, ss] = pr(x, TH, z), [bx, by, bs] = pr(x, y, z); cx.fillStyle = "#0008"; cx.beginPath(); cx.ellipse(sx, sy, ss * .03, ss * .012, 0, 0, Math.PI * 2); cx.fill();
       const gr = cx.createRadialGradient(bx - bs * .008, by - bs * .008, bs * .003, bx, by, bs * .022); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "#d9d9d4"); cx.fillStyle = gr; cx.beginPath(); cx.arc(bx, by, Math.max(3, bs * .022), 0, Math.PI * 2); cx.fill(); };
     const L = g.last, swingOf = s => L?.hit === s && T - L.at < 350 ? Math.sin((T - L.at) / 350 * Math.PI) : 0;
-    const player = (s, z, near) => { // torso, legs, head and a paddle arm that swings when they hit
-      const col = s === "a" ? C.cyan : C.tb, x = (near ? -.75 : 0) + (ball && g.hitter === s ? pos()[0] * .6 : 0), sw = swingOf(s), P = (dx, y) => pr(x + dx, y, z), [hx, hy, hs] = P(0, 1.62);
-      cx.globalAlpha = near ? .45 : 1; cx.strokeStyle = col; cx.fillStyle = col; cx.lineCap = "round";
-      cx.lineWidth = hs * .07; for (const d of [-.11, .11]) { const [a1, b1] = P(d * .6, .9), [a2, b2] = P(d, 0); cx.beginPath(); cx.moveTo(a1, b1); cx.lineTo(a2, b2); cx.stroke(); }
-      const [t1, u1] = P(0, .92), [t2, u2] = P(0, 1.42); cx.lineWidth = hs * .2; cx.beginPath(); cx.moveTo(t1, u1); cx.lineTo(t2, u2); cx.stroke();
-      cx.beginPath(); cx.arc(hx, hy, hs * .1, 0, Math.PI * 2); cx.fill();
-      const [sx, sy] = P(.14, 1.38), ang = (near ? -.5 : .5) + sw * (near ? 1.9 : -1.9), px = sx + Math.cos(ang) * hs * .3, py = sy + Math.sin(ang) * hs * .18;
-      cx.lineWidth = hs * .055; cx.beginPath(); cx.moveTo(sx, sy); cx.lineTo(px, py); cx.stroke();
-      cx.fillStyle = "#c9363b"; cx.beginPath(); cx.ellipse(px, py, hs * .07, hs * .085, ang, 0, Math.PI * 2); cx.fill(); cx.globalAlpha = 1;
+    // A player: legs, torso, head, and a paddle arm that winds up as the ball comes in, then follows through on the hit.
+    const pose = s => { const age = L?.hit === s ? T - L.at : 1e9; if (age < 500) return age < 160 ? -1 + 2.4 * ease(age / 160) : 1.4 - 1.1 * ease((age - 160) / 340);
+      if (ball && g.hitter === s) return k > .55 ? -Math.min(1, (k - .55) / .4) : .3; return .3 + Math.sin(T / 400) * .05; };
+    let off = null;
+    const player = (s, z, near) => { // the near player is drawn whole on its own layer, then faded, so overlapping limbs don't darken
+      if (near) { off ||= document.createElement("canvas"); if (off.width !== W || off.height !== H) { off.width = W; off.height = H; } const real = cx; cx = off.getContext("2d"); cx.clearRect(0, 0, W, H); try { body(s, z, near); } finally { cx = real; } cx.globalAlpha = .5; cx.drawImage(off, 0, 0); cx.globalAlpha = 1; }
+      else body(s, z, near);
+    };
+    const body = (s, z, near) => {
+      const col = s === "a" ? C.cyan : C.tb, dark = s === "a" ? "#4f6fc4" : "#b8653a", dz = near ? 1 : -1, side = near ? 1 : -1;
+      const x = (near ? -.7 : 0) + (ball && g.hitter === s ? Math.max(-.5, Math.min(.5, pos()[0])) * .7 : 0), bob = Math.sin(T / 260 + (near ? 0 : 2)) * .012, a = pose(s);
+      const J = (dx, y, dzz = 0) => pr(x + dx, y + bob, z + dzz * dz), seg = (p, q, w, c) => { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); cx.moveTo(p[0], p[1]); cx.lineTo(q[0], q[1]); cx.stroke(); };
+      const sc = J(0, 1)[2]; cx.lineCap = "round"; cx.lineJoin = "round";
+      // shadow
+      const [shx, shy] = pr(x, 0, z); cx.fillStyle = "#0006"; cx.beginPath(); cx.ellipse(shx, shy, sc * .3, sc * .07, 0, 0, Math.PI * 2); cx.fill();
+      // legs, knees bent a little toward the table
+      for (const lx of [-.13, .13]) { const hip = J(lx * .6, .92), knee = J(lx * .9, .5, .08), foot = J(lx, .02, .02); seg(hip, knee, sc * .085, dark); seg(knee, foot, sc * .075, dark); const [fx2, fy2] = foot; cx.fillStyle = "#e6e6e3"; cx.beginPath(); cx.ellipse(fx2, fy2, sc * .06, sc * .03, 0, 0, Math.PI * 2); cx.fill(); }
+      // torso: a rounded block from hips to shoulders, shaded on one side
+      const hipL = J(-.15, .92), hipR = J(.15, .92), shL = J(-.21, 1.4), shR = J(.21, 1.4);
+      const tg = cx.createLinearGradient(shL[0], 0, shR[0], 0); tg.addColorStop(0, near ? dark : col); tg.addColorStop(1, near ? col : dark); cx.fillStyle = tg;
+      cx.beginPath(); cx.moveTo(hipL[0], hipL[1]); cx.lineTo(shL[0], shL[1]); cx.quadraticCurveTo((shL[0] + shR[0]) / 2, shL[1] - sc * .06, shR[0], shR[1]); cx.lineTo(hipR[0], hipR[1]); cx.closePath(); cx.fill();
+      // free arm
+      seg(J(-.2 * side, 1.38), J(-.3 * side, 1.08, .12), sc * .06, dark);
+      // head and neck
+      const neck = J(0, 1.47), head = J(0, 1.62); seg(neck, J(0, 1.4), sc * .06, "#cfcfcb");
+      const hg = cx.createRadialGradient(head[0] - sc * .03, head[1] - sc * .03, sc * .01, head[0], head[1], sc * .11); hg.addColorStop(0, "#f4f4f2"); hg.addColorStop(1, "#b9b9b4"); cx.fillStyle = hg; cx.beginPath(); cx.arc(head[0], head[1], sc * .1, 0, Math.PI * 2); cx.fill();
+      cx.fillStyle = col; cx.beginPath(); cx.arc(head[0], head[1] - sc * .02, sc * .1, Math.PI, 0); cx.fill(); // a cap in the team colour
+      // paddle arm swings around the shoulder, from behind (-1) to across the body (+1.4)
+      const sh = [.2 * side, 1.38], ang = a * 1.1, hand = [sh[0] + Math.cos(ang) * .42 * side, 1.18 + a * .05, Math.sin(ang) * .42 + .12], elbow = [(sh[0] + hand[0]) / 2 + .06 * side, 1.2, hand[2] * .5];
+      const S0 = J(sh[0], sh[1]), E0 = J(elbow[0], elbow[1], elbow[2]), H0 = J(hand[0], hand[1], hand[2]); seg(S0, E0, sc * .065, col); seg(E0, H0, sc * .055, col);
+      const P0 = J(hand[0] + Math.cos(ang) * .1 * side, hand[1] + .08, hand[2] + Math.sin(ang) * .1); seg(H0, P0, sc * .03, "#7a5a3a");
+      cx.fillStyle = "#c9363b"; cx.beginPath(); cx.ellipse(P0[0], P0[1], sc * .075, sc * .09, ang * side * .6, 0, Math.PI * 2); cx.fill(); cx.strokeStyle = "#0004"; cx.lineWidth = 1.5; cx.stroke();
+      cx.globalAlpha = 1;
     };
     player("b", TL + .6, false); // far player first, so the table hides their legs
     // table: legs, side, top, lines
