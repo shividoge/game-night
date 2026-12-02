@@ -2577,13 +2577,14 @@ async function castBallot(voter, target) {
 const phoneSeats = () => S.players.filter(p => p.name.trim()).map(p => ({id: p.id, name: p.name}));
 function phoneCard(id) {
   const w = (h, p) => ({t: "wait", h, p}), me = pById(id);
-  if (S.phase === "lobby") return w("You're in", "Loosest Link starts soon. Keep this page open.");
+  if (S.phase === "lobby") return TM() ? {t: "team", opts: [["a", teamName("a")], ["b", teamName("b")]], cur: me?.team || null} : w("You're in", "Loosest Link starts soon. Keep this page open.");
   if (me?.out) return w("You're out", "Watch the rest on the TV.");
   if (S.phase !== "vote") return w("Look at the TV", ["final", "finalIntro", "winner"].includes(S.phase) ? "There are no more votes this game." : "Your phone switches to voting by itself.");
   if (!line().some(p => p.id === id)) return w("The other team is voting", "Look at the TV.");
   if (S.cutN) return w("Votes are in", "The host is settling a tie.");
   return {t: "vote", k: ballotKey() + "-" + (S.cutN || 0), team: TM(), opts: line().filter(p => p.id !== id).map(p => [p.id, p.name]), done: !!validBallots()[id]};
 }
+const phonePick = (id, t) => { if (VIEW() === "host" && S.phase === "lobby" && TM() && (t === "a" || t === "b") && pById(id) && pById(id).team !== t) act("pickTeam", id, t); };
 function phoneVote(id, m) {
   if (VIEW() !== "host" || S.phase !== "vote" || m.k !== ballotKey() + "-" + (S.cutN || 0) || m.v === id || validBallots()[id]) return;
   const ids = line().map(p => p.id); if (ids.includes(id) && ids.includes(m.v)) castBallot(id, m.v);
@@ -2623,6 +2624,7 @@ function label(fn, args) {
     case "adjPot": return "Pot " + (args[0] > 0 ? "+" : "") + args[0];
     case "adjPotA": case "adjPotB": return teamName(fn.slice(-1).toLowerCase()) + " pot " + (args[0] > 0 ? "+" : "") + args[0];
     case "setTeam": return "Switch team · " + who(args[0]);
+    case "pickTeam": return who(args[0]) + " picked " + teamName(args[1]);
     case "setMode": return args[0] ? "Two teams" : "Solo players";
     case "adjClock": return "Clock " + (args[0] > 0 ? "+" : "") + args[0] + "s";
     case "setChain": return "Chain → " + args[0];
@@ -2837,6 +2839,7 @@ const A = {
       if (spare <= 0) { S.need = S.cutN || 0; S.skipped = true; S.elim = null; S.phase = "reveal"; S.flash = {k: "skip", at: now()}; }
       else S.need = Math.max(1, Math.min(S.need || 1, (S.cutN || 0) + spare));
     } },
+  pickTeam(id, t) { const p = pById(id); if (p && (t === "a" || t === "b")) p.team = t; },
   setTeam(id) { const p = pById(id); if (p) p.team = p.team === "b" ? "a" : "b"; },
   setMode(on) { S.settings.teams = !!on; if (on) S.players.forEach((p, i) => { if (p.team !== "a" && p.team !== "b") p.team = i % 2 ? "b" : "a"; }); },
   adjPotA(d) { S.pots.a = Math.max(0, S.pots.a + d); },
@@ -3677,7 +3680,7 @@ setInterval(() => {
   if (S.phase === "round" && document.visibilityState === "visible") frame(true);
 }, 400);
 return {
-  seats: phoneSeats, lobby: () => S.phase === "lobby", addSeat: phoneAdd, card: phoneCard, input: phoneVote,
+  seats: phoneSeats, lobby: () => S.phase === "lobby", addSeat: phoneAdd, card: phoneCard, input: phoneVote, pickTeam: phonePick,
   show(v) { curView = v; lastPhase = null; fixOpen = false; boot(); },
   hide() { if (curView === "host" && S.phase === "round" && S.timer.running) act("toggleClock"); curView = ""; app.innerHTML = ""; FX.stopConfetti(); },
   render,
@@ -3896,6 +3899,8 @@ function sane(s) {
 let S = sane(lsGet(LS_KEY)) || freshState();
 const team = id => S.teams.find(t => t.id === id) || S.teams[0];
 const other = id => id === "A" ? "B" : "A";
+const membersOf = id => (team(id)?.members || "").split(",").map(x => x.trim()).filter(Boolean);
+const teamWith = name => S.teams.find(t => membersOf(t.id).some(n => n.toLowerCase() === name.toLowerCase()))?.id || null;
 const tName = id => team(id)?.name || id;
 const hPreset = () => HIVE_PRESETS[S.settings.hive] || HIVE_PRESETS.std;
 const hMult = () => hPreset().m;
@@ -4048,6 +4053,8 @@ function label(fn, args) {
     case "setControl": return "Control → " + tName(args[0]);
     case "timeUp": return "Time up · " + tName(S.L?.control);
     case "lClock": return S.L?.clock?.running ? "Pause clock" : "Start clock";
+    case "joinTeam": return args[0] + " → " + tName(args[1]);
+    case "moveMember": return "Move " + args[0];
     default: return ({startLinks: "Start Missing Links", startHive: "Start Hive Mind", nextLadder: "Next ladder", nextBoard: "Next board", stealFail: "Steal failed", faceMiss: "Face-off miss", finish: "End game", toLobby: "Back to setup", extraRound: "Tie-breaker", adjBank: "Bank change", adjStrikes: "Strikes change", setPlaying: "Playing team change", skipPuzzle: "Skip puzzle"})[fn] || fn;
   }
 }
@@ -4141,6 +4148,12 @@ const A = {
     const m = S.match ||= {A: 0, B: 0, games: []}; if (S.recorded) { const last = m.games.pop(); if (last?.w) m[last.w] = Math.max(0, m[last.w] - 1); }
     if (S.winner) m[S.winner] = (m[S.winner] || 0) + 1; m.games.push({g: S.game, w: S.winner, s: [a.score, b.score]}); S.recorded = true;
   },
+  joinTeam(name, t) { // a player picked a team on their phone, or the host moved them
+    name = String(name).replace(/,/g, "").trim(); if (S.phase !== "lobby" || !name || !["A", "B"].includes(t)) return;
+    for (const x of S.teams) x.members = membersOf(x.id).filter(n => n.toLowerCase() !== name.toLowerCase()).join(", ");
+    team(t).members = [...membersOf(t), name].join(", ");
+  },
+  moveMember(name, from) { A.joinTeam(name, other(from)); },
   resetMatch() { S.match = {A: 0, B: 0, games: []}; },
   extraRound() { if (S.phase !== "over") return; S.phase = S.game; S.winner = null; S.flash = null; if (S.game === "links") { S.L.round++; if (lTotal() && S.L.round > lTotal()) S.L.extra = S.L.round - +S.settings.linkRounds; S.L.control = S.teams[0].score <= S.teams[1].score ? "A" : "B"; newLadder(); } else { S.H.round++; S.H.extra = true; newBoard(); } },
   playAgain() { if (S.game === "hive") A.startHive(); else A.startLinks(); },
@@ -4192,7 +4205,7 @@ function hostBar() {
 function hostLobby() {
   const st = S.settings;
   return hostBar() + (S.match?.games?.length ? `<div class="panel">${matchHTML(false)}<button class="ghost-cta" data-confirm="resetMatch">Reset the match</button></div>` : "") + `<div class="panel"><h3>Teams</h3>
-      <div class="teamgrid">${S.teams.map(t => `<div class="teamcard t${t.id}"><label for="tn-${t.id}">Team name</label><input class="fld" id="tn-${t.id}" data-team="${t.id}" data-f="name" value="${esc(t.name)}" maxlength="24" autocomplete="off"><label for="tm-${t.id}">Players (optional)</label><input class="fld" id="tm-${t.id}" data-team="${t.id}" data-f="members" value="${esc(t.members || "")}" placeholder="Names, separated by commas" autocomplete="off"></div>`).join("")}</div></div>
+      <div class="teamgrid">${S.teams.map(t => `<div class="teamcard t${t.id}"><label for="tn-${t.id}">Team name</label><input class="fld" id="tn-${t.id}" data-team="${t.id}" data-f="name" value="${esc(t.name)}" maxlength="24" autocomplete="off"><label for="tm-${t.id}">Players <small>join from their phones, or type names</small></label><input class="fld" id="tm-${t.id}" data-team="${t.id}" data-f="members" value="${esc(t.members || "")}" placeholder="Names, separated by commas" autocomplete="off">${membersOf(t.id).length ? `<div class="frow">${membersOf(t.id).map(n => `<button class="pick" data-act="moveMember" data-args="${esc(JSON.stringify([n, t.id]))}" aria-label="Move ${esc(n)} to ${esc(tName(other(t.id)))}">${esc(n)} → ${esc(tName(other(t.id)))}</button>`).join("")}</div>` : ""}</div>`).join("")}</div></div>
     <div class="games">
       <div class="gcard" ${KIND === "hive" ? "hidden" : ""}><h3>Missing Links</h3>
         <div class="demo"><span class="on">S</span><span class="on">N</span><span class="on">O</span><span class="on">W</span>&nbsp;→&nbsp;<span class="on">B</span><span>A</span><span>L</span><span>L</span>&nbsp;→&nbsp;<span>R</span><span>O</span><span>O</span><span>M</span></div>
@@ -4489,6 +4502,12 @@ return {
   render,
   clock: () => S.phase === "links" && S.L?.clock?.running ? {key: "gn" + S.L.clock.endsAt, left: clockLeft()} : null,
   timedOut: () => S.flash?.k === "wrong" && !!S.flash.time && now() - S.flash.at < 4000,
+  teamCard(name) {
+    const t = teamWith(name);
+    if (S.phase === "lobby") return {t: "team", opts: S.teams.map(x => [x.id, x.name]), cur: t};
+    return {t: "wait", h: t ? `You're on ${tName(t)}` : "Watch the TV", p: t ? "Play out loud with your team. Your phone isn't needed for this game." : "The game has started. Ask the host to add you to a team."};
+  },
+  pickTeam: (name, t) => { if (VIEW() === "host" && S.phase === "lobby" && ["A", "B"].includes(t) && teamWith(name) !== t) act("joinTeam", name, t); },
   resume: () => S.phase === "links" ? "links" : S.phase === "hive" ? "hive" : false
 };
 };
@@ -4773,7 +4792,7 @@ window.Phones = (() => {
   function card(x) {
     const m = mod(), g = gid();
     if (!m) return {t: "wait", h: "You're in", p: "The host is picking a game. Keep this page open."};
-    if (!m.seats) return {t: "wait", h: "No phone needed", p: "This game is played out loud."};
+    if (!m.seats) return m.teamCard ? m.teamCard(x.name) : {t: "wait", h: "No phone needed", p: "This game is played out loud."};
     const id = bind(x); if (id) return m.card(id);
     const free = m.seats().filter(p => !owner(g, p.id));
     return free.length ? {t: "pick", opts: free.map(p => [p.id, p.name])} : {t: "wait", h: "This game has started", p: "Your name isn't in it. You'll join when the next one is set up."};
@@ -4797,6 +4816,7 @@ window.Phones = (() => {
     seen[pid] = now();
     if (m.a === "seat" && typeof m.id === "string" && !bind(x)) { // one phone, one player: nobody votes twice
       const g = gid(), md = mod(); if (md?.seats?.().some(p => p.id === m.id) && !owner(g, m.id)) { x.seats[g] = m.id; save(); } }
+    if (m.a === "team" && typeof m.id === "string") { const md = mod(); md?.pickTeam?.(md.seats ? bind(x) : x.name, m.id); }
     if (m.a === "act") { const id = bind(x); if (id) mod().input(id, m); }
     push(x, m.a !== "hi" || !!m.need);
   }
@@ -4862,6 +4882,7 @@ window.Play = (() => {
     let b; const back = `<button class="ghost-cta" data-back>Go back</button>`, t = c?.t;
     if (!c) b = `<div class="panel"><h2>${live ? "Waiting for the host" : "Connecting"}</h2><p class="note">${live ? "The host needs Game Night open on their laptop." : "This takes a few seconds. If it stays here, try mobile data instead of Wi-Fi."}</p></div>`;
     else if (t === "join") b = `<form class="panel" id="joinform"><h2>What's your name?</h2><label class="note" for="jname">Use the name the host knows you by.</label><input class="fld" id="jname" maxlength="14" autocomplete="off" autocapitalize="words" enterkeyhint="go" value="${esc(typed || lsGet("gn-me-" + j.room)?.name || "")}" ${err ? `aria-describedby="jerr" aria-invalid="true"` : ""}>${err ? `<p class="note lit-red" id="jerr" role="alert">${esc(err)}</p>` : ""}<button class="big-cta">Join</button></form>`;
+    else if (t === "team") b = `<div class="panel"><h2>Pick your team</h2><p class="note">${c.cur ? "Tap the other team to switch. The host can move you too." : "Tap the team you're on."}</p><div class="vlist">${list(c.opts).map(([id, n]) => `<button class="vbtn ${id === c.cur ? "on" : ""}" data-opt="${esc(id)}" aria-pressed="${id === c.cur}">${esc(n)}${id === c.cur ? "<small>You're on this team</small>" : ""}</button>`).join("")}</div></div>`;
     else if (t === "pick") b = `<div class="panel"><h2>Which one is you?</h2><p class="note">Tap your own name.</p>${opts(list(c.opts))}</div>`;
     else if (sent) b = `<div class="panel"><h2>Sending</h2><p class="note">Hold on a second.</p></div>`;
     else if (c.done) b = `<div class="panel"><h2>${t === "vote" ? "Vote cast" : "Locked in"}</h2><p class="note">${t === "vote" ? "Only the host can see who you picked." : "Look at the TV."}</p></div>`;
@@ -4881,6 +4902,7 @@ window.Play = (() => {
     if ("back" in d) { sel = null; return draw(); }
     if ("ok" in d) return act({v: sel});
     if (d.opt && c.t === "pick") return send({a: "seat", id: d.opt});
+    if (d.opt && c.t === "team") return send({a: "team", id: d.opt});
     if (d.opt && c.t === "vote") { sel = d.opt; return draw(); }
     if (d.kick) { kick = +d.kick; return draw(); }
     if (d.c) return act({c: +d.c, kick: kick || 0});

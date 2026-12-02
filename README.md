@@ -1,5 +1,7 @@
 # Game Night
 
+Made by Shivin Anand. © 2026 Shivin Anand. All rights reserved.
+
 Party games for one host, one TV and everyone's own phone. A static site: no server, no accounts.
 
 1. Open the site on a laptop and choose **I'm the host**.
