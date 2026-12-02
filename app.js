@@ -4657,7 +4657,7 @@ const mqStr = s => { const b = utf8(s); return [b.length >> 8, b.length & 255, .
 const mqPacket = (type, body) => { const len = []; let n = body.length; do { len.push(n % 128 | (n > 127 ? 128 : 0)); n = Math.floor(n / 128); } while (n); return new Uint8Array([type, ...len, ...body]); };
 /* one topic to listen on, the same traffic on every relay; messages are deduplicated by their counter further up */
 function relayGroup({urls = RELAYS, WS = WebSocket, topic, onData, onState = () => {}}) {
-  let closed = false; const socks = [];
+  let closed = false; const socks = [], kept = {};
   const live = () => socks.filter(s => s.ok).length;
   const open = i => {
     if (closed) return;
@@ -4676,7 +4676,7 @@ function relayGroup({urls = RELAYS, WS = WebSocket, topic, onData, onState = () 
         if (n > MAX_MSG * 2) return s.ws.close(); if (buf.length < i2 + n) return;
         const t = buf[0] >> 4, body = buf.slice(i2, i2 + n); buf = buf.slice(i2 + n);
         if (t === 2 && body[1] === 0) put(0x82, [0, 1, ...mqStr(topic), 0]);
-        else if (t === 9) { if (body[2] === 128) { s.ws.close(); return; } s.ok = true; s.tries = 0; onState(live()); }
+        else if (t === 9) { if (body[2] === 128) { s.ws.close(); return; } s.ok = true; s.tries = 0; for (const [t, d] of Object.entries(kept)) put(0x31, [...mqStr(t), ...d]); onState(live()); }
         else if (t === 3) onData(body.slice(2 + body[0] * 256 + body[1]));
       }
     };
@@ -4685,6 +4685,7 @@ function relayGroup({urls = RELAYS, WS = WebSocket, topic, onData, onState = () 
   urls.forEach((_, i) => open(i));
   return {
     publish(to, data) { const body = [...mqStr(to), ...data]; for (const s of socks) if (s.ok) s.put(0x30, body); },
+    keep(to, data) { kept[to] = data; for (const s of socks) if (s.ok) s.put(0x31, [...mqStr(to), ...data]); }, // the relay hands it to anyone who subscribes later
     wake() { socks.forEach((s, i) => { if (s.dead || Date.now() - s.at > 20000) { clearTimeout(s.retry); try { s.ws?.close(); } catch {} s.dead = true; clearInterval(s.ping); open(i); } }); },
     close() { closed = true; for (const s of socks) { clearTimeout(s.retry); clearInterval(s.ping); try { s.ws?.close(); } catch {} } }
   };
@@ -4705,6 +4706,27 @@ async function linkChannel(priv, theirPub, room, mine, theirs) {
     async open(u8) { const {n, m} = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: "AES-GCM", iv: u8.slice(0, 12)}, inn, u8.slice(12)))); if (!(n > seen)) throw "old"; seen = n; return m; }
   };
 }
+/* a six-letter room code. It is a slow hash of the host's key, so a phone can check that the room it finds under a code
+   is really that host's, and making a fake room with someone else's code costs years of computing */
+const CODE_ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+async function roomCode(room, pub) {
+  const k = await crypto.subtle.importKey("raw", utf8(room + "." + pub), "PBKDF2", false, ["deriveBits"]);
+  const b = new Uint8Array(await crypto.subtle.deriveBits({name: "PBKDF2", hash: "SHA-256", salt: utf8("gn1 code"), iterations: 200000}, k, 64));
+  let n = b.reduce((a, x) => a * 256n + BigInt(x), 0n), out = "";
+  for (let i = 0; i < 6; i++) { out += CODE_ABC[Number(n % 24n)]; n /= 24n; }
+  return out;
+}
+async function findRoom(code, {WS, urls, wait = 9000} = {}) {
+  code = String(code).toUpperCase().replace(/[^A-Z]/g, "");
+  if (!/^[A-HJ-NP-Z]{6}$/.test(code)) return null;
+  return new Promise(done => {
+    let over = false; const end = v => { if (over) return; over = true; clearTimeout(t); g.close(); done(v); }, t = setTimeout(() => end(null), wait);
+    const g = relayGroup({urls, WS, topic: `gn1/code/${code}`, onData: linkQueue(async d => {
+      const m = /^([\w-]{16})\.([\w-]{87})$/.exec(new TextDecoder().decode(d)); if (!m) return;
+      if (await roomCode(m[1], m[2]) === code) end({room: m[1], pub: m[2]});
+    })});
+  });
+}
 const phoneId = async pub => b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", pub)).slice(0, 9));
 // one at a time, in order; anything that doesn't decrypt is dropped without a word
 const linkQueue = fn => { let q = Promise.resolve(), n = 0; return d => { if (d.length > MAX_MSG || n > 300) return; n++; q = q.then(() => fn(d)).catch(() => {}).then(() => { n--; }); }; };
@@ -4715,7 +4737,7 @@ async function linkHost({saved, onMsg, onState, WS, urls}) {
     if (!c) { if (chans.size >= 200) return; c = await linkChannel(keys.priv, pub, room, "h2p", "p2h"); }
     const m = await c.open(d.slice(65)); chans.set(id, c); onMsg(id, m);
   })});
-  return {room, pub: b64u(keys.pub), saved: {room, keys: keys.saved}, async send(id, m) { const c = chans.get(id); if (c) relay.publish(`gn1/${room}/${id}`, await c.seal(m)); }, wake: relay.wake, close: relay.close};
+  return {room, pub: b64u(keys.pub), saved: {room, keys: keys.saved}, announce: code => relay.keep(`gn1/code/${code}`, [...utf8(room + "." + b64u(keys.pub))]), async send(id, m) { const c = chans.get(id); if (c) relay.publish(`gn1/${room}/${id}`, await c.seal(m)); }, wake: relay.wake, close: relay.close};
 }
 async function linkPhone({room, pub, saved, onMsg, onState, WS, urls}) {
   const keys = await linkKeys(saved), pid = await phoneId(keys.pub), c = await linkChannel(keys.priv, unb64u(pub), room, "p2h", "h2p");
@@ -4726,11 +4748,13 @@ async function linkPhone({room, pub, saved, onMsg, onState, WS, urls}) {
    small "card" saying what to show; the phone sends back one action at a time ================= */
 const nameKey = s => String(s).normalize("NFKC").toLowerCase().trim();
 const cleanName = s => (typeof s === "string" ? s : "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 14).trim();
+const playURL = () => new URL("play/", location.href.split("#")[0]).href, playShort = () => playURL().replace(/^https?:\/\//, "").replace(/\/$/, "");
 const joinHash = () => { const m = /^#j=([\w-]{16})\.([\w-]{87})$/.exec(location.hash); return m && {room: m[1], pub: m[2]}; };
 window.Phones = (() => {
   const LS = "gn-room", MAX = 30, HERE = 20000; let link = null, room = null, roster = [], live = 0, started = false; const seen = {}, last = {}, dlg = document.createElement("dialog");
   dlg.id = "phones"; dlg.setAttribute("aria-labelledby", "phones-h"); document.body.append(dlg);
-  const save = () => lsSet(LS, {...room, roster});
+  let code = "";
+  const save = () => lsSet(LS, {...room, roster, code});
   const url = () => room && `${Hub.url}#j=${room.room}.${room.keys.pub}`;
   const r = pid => roster.find(x => x.pid === pid), here = x => now() - (seen[x.pid] || 0) < HERE;
   const mod = () => Hub.view() === "host" ? Hub.mod() : null, gid = () => Hub.game();
@@ -4780,7 +4804,7 @@ window.Phones = (() => {
     const s = lsGet(LS); roster = Array.isArray(s?.roster) ? s.roster.filter(x => x?.pid && typeof x.name === "string").map(x => ({...x, name: cleanName(x.name), seats: x.seats || {}})) : [];
     try { link = await linkHost({saved: s?.room && s.keys ? s : null, onMsg, onState: n => { live = n; chip(); }}); }
     catch (e) { try { link = await linkHost({onMsg, onState: n => { live = n; chip(); }}); roster = []; } catch { return toast("This browser can't connect phones."); } }
-    room = link.saved; save(); chip(); Hub.render();
+    room = link.saved; code = await roomCode(room.room, room.keys.pub); link.announce(code); save(); chip(); Hub.render();
     setInterval(tick, 250);
   }
   let n = 0;
@@ -4798,7 +4822,7 @@ window.Phones = (() => {
   }
   function open() {
     if (!room) return;
-    dlg.innerHTML = `<h2 id="phones-h">Players' phones</h2><div class="joinrow">${qr(url())}<div><p class="note">Scan with the phone's camera. No app and no account needed. Use your own name.</p><button class="ghost-cta" data-copy>Copy the link to text it</button></div></div><div class="histlist"></div><p class="note">Anyone with this link can join, so only give it to people playing.</p><button class="ghost-cta" data-newroom>New room: removes every phone</button><button class="big-cta" data-close>Done</button>`;
+    dlg.innerHTML = `<h2 id="phones-h">Players' phones</h2><div class="joinrow">${qr(url())}<div><p class="note">Scan with the phone's camera, or go to <b>${esc(playShort())}</b> and type <b class="roomcode">${esc(code)}</b>. No app and no account. Use your own name.</p><button class="ghost-cta" data-copy>Copy the link to text it</button></div></div><div class="histlist"></div><p class="note">Anyone with this link can join, so only give it to people playing.</p><button class="ghost-cta" data-newroom>New room: removes every phone</button><button class="big-cta" data-close>Done</button>`;
     list(); dlg.showModal();
   }
   function kick(pid) { roster = roster.filter(x => x.pid !== pid); delete last[pid]; delete seen[pid]; save(); link.send(pid, {t: "join", msg: "The host removed this phone. Type your name to come back."}); chip(); }
@@ -4812,9 +4836,9 @@ window.Phones = (() => {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") link?.wake(); });
   addEventListener("online", () => link?.wake());
   /* the TV runs in the host's browser, so it reads the join link from there */
-  const tvQR = () => { const s = lsGet(LS); return s?.room && s.keys?.pub ? `<div class="tvjoin">${qr(`${Hub.url}#j=${s.room}.${s.keys.pub}`)}<p>Scan to join on your phone</p></div>` : ""; };
-  function tvJoin(show) { let e = $("#tvjoin"); if (!show) return e?.remove(); if (!e) { e = document.createElement("div"); e.id = "tvjoin"; document.body.append(e); } const s = lsGet(LS)?.room || ""; if (e.dataset.r !== s) { e.dataset.r = s; e.innerHTML = tvQR(); } }
-  return {start, tvJoin, has: (g, id) => { const x = owner(g, id); return !!x && here(x); }, qrPanel: () => room ? qr(url()) : "", get roster() { return roster; }};
+  const tvQR = () => { const s = lsGet(LS); return s?.room && s.keys?.pub ? `<div class="tvjoin">${qr(`${Hub.url}#j=${s.room}.${s.keys.pub}`)}<p>Scan, or go to</p><b class="tvurl">${esc(playShort())}</b><p>and type</p><b class="tvcode">${esc(s.code || "")}</b></div>` : ""; };
+  function tvJoin(show) { let e = $("#tvjoin"); if (!show) return e?.remove(); if (!e) { e = document.createElement("div"); e.id = "tvjoin"; document.body.append(e); } const s = (lsGet(LS)?.room || "") + (lsGet(LS)?.code || ""); if (e.dataset.r !== s) { e.dataset.r = s; e.innerHTML = tvQR(); } }
+  return {start, tvJoin, has: (g, id) => { const x = owner(g, id); return !!x && here(x); }, qrPanel: () => room ? qr(url()) : "", code: () => code, get roster() { return roster; }};
 })();
 /* ================= the player's phone ================= */
 window.Play = (() => {
@@ -4872,8 +4896,24 @@ window.Play = (() => {
   }
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && j) { link?.wake(); send({a: "hi", need: 1}); wake(); } });
   addEventListener("online", () => link?.wake());
-  addEventListener("hashchange", () => { if (joinHash()) location.reload(); });
-  return {start};
+  addEventListener("hashchange", () => { if (joinHash() || /^#play/.test(location.hash)) location.reload(); });
+  /* typing the room code from the TV */
+  function enter(pre) {
+    document.title = "Join Game Night";
+    const last = lsGet("gn-code") || "";
+    app.innerHTML = `<div class="booth"><div class="bhead"><b>Game Night</b></div><form class="panel" id="codeform"><h2>Join the game</h2><label class="note" for="rcode">Type the 6 letters on the TV</label><input class="fld codein" id="rcode" maxlength="6" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" value="${esc(String(pre || last).toUpperCase().replace(/[^A-Z]/g, "").slice(0, 6))}"><p class="note" id="cerr" role="status"></p><button class="big-cta">Join</button></form></div>`;
+    const f = $("#codeform"), inp = $("#rcode"), msg = t => $("#cerr").textContent = t;
+    inp.addEventListener("input", () => { const v = inp.value.toUpperCase().replace(/[^A-Z]/g, ""); if (v !== inp.value) inp.value = v; msg(""); });
+    f.addEventListener("submit", async e => {
+      e.preventDefault(); const v = inp.value; if (v.length !== 6) return msg("The code is 6 letters.");
+      const b = f.querySelector("button"); b.disabled = true; b.textContent = "Finding the game"; msg("");
+      const r = window.isSecureContext ? await findRoom(v) : null;
+      if (!r) { b.disabled = false; b.textContent = "Join"; return msg(window.isSecureContext ? "No game with that code right now. Check the TV, and that the host has Game Night open." : "Use the https link."); }
+      lsSet("gn-code", v); history.replaceState(null, "", `${location.pathname}#j=${r.room}.${r.pub}`); start(r);
+    });
+    if (pre && String(pre).length === 6) f.requestSubmit(); else inp.focus();
+  }
+  return {start, enter};
 })();
 /* ================= Low Air: divers answer in turn on one passed phone; wrong answers cost air ================= */
 const LS_SUB = "sub-state-v1", SUB_ROUNDS = [5, 8, 12], RISE_Q = 5, MAX_DIVERS = 20, PASS = 3000, GRACE = 1500;
@@ -5182,12 +5222,12 @@ window.Hub = (() => {
     if (view === "host") {
       app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
         <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, make it full screen, then click it once for sound.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
-        ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for Loosest Link votes and Low Air</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this, or the same code on the TV, with their phone camera and types their name. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
+        ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for Loosest Link votes and Low Air</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this with their phone camera, or goes to <b>${esc(playShort())}</b> and types <b class="roomcode">${esc(Phones.code())}</b>. The TV shows both. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
         <h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><b>${g.name}</b><span>${g.how}</span><small>${g.who}</small><small>${g.phones}</small>${on ? `<em>Carry on your game</em>` : `<em>Play</em>`}</button>`; }).join("")}</div></div>`;
       $("#tvdot").textContent = ""; tvDot();
     } else if (view === "screen") app.innerHTML = `<div class="scr"><div class="substage"><div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">The host is picking a game</div></div></div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`;
     else if (view === "booth") app.innerHTML = `<div class="booth"><div class="bhead"><b>Game Night</b></div><div class="panel"><h2>${ptr.g ? "No phone needed" : "Ready"}</h2><p class="note">${ptr.g ? "This game is played out loud." : "Keep this page open. It changes by itself when the host starts a game."}</p></div></div>`;
-    else if (!view) app.innerHTML = `<div class="land"><div class="land-in"><div class="land-top"><div><div class="mark"><span>Game Night</span></div><div class="word">Four party games, one host, one TV</div><p class="lede">One person hosts from a laptop while everyone watches the TV. What is this screen for?</p></div><div class="land-lad" aria-hidden="true">${["GAME", "NIGHT"].map(w => `<div class="wrow fixed">${[...w].map(c => `<span class="tl on">${c}</span>`).join("")}</div>`).join("")}</div></div><div class="doors"><button class="door" data-v="host"><h2>I'm the host</h2><p>Run the games from this laptop or iPad.</p></button><button class="door" data-v="screen"><h2>This is the TV</h2><p>Show the games to everyone.</p></button>${window.Phones ? `<div class="door"><h2>I'm a player</h2><p>Scan the code on the TV with your phone camera.</p></div>` : `<button class="door" data-v="booth"><h2>Pass-around phone</h2><p>One phone for the whole room, signed in as the host.</p></button>`}</div><p class="note">If someone shared this link with you and you want to host, keep your host and TV windows in the same browser. Your games stay in it, ${window.Phones ? "and nothing needs an account." : "and anything Claude writes uses your own account."}</p></div></div>`;
+    else if (!view) app.innerHTML = `<div class="land"><div class="land-in"><div class="land-top"><div><div class="mark"><span>Game Night</span></div><div class="word">Four party games, one host, one TV</div><p class="lede">One person hosts from a laptop while everyone watches the TV. What is this screen for?</p></div><div class="land-lad" aria-hidden="true">${["GAME", "NIGHT"].map(w => `<div class="wrow fixed">${[...w].map(c => `<span class="tl on">${c}</span>`).join("")}</div>`).join("")}</div></div><div class="doors"><button class="door" data-v="host"><h2>I'm the host</h2><p>Run the games from this laptop or iPad.</p></button><button class="door" data-v="screen"><h2>This is the TV</h2><p>Show the games to everyone.</p></button>${window.Phones ? `<a class="door" href="#play"><h2>I'm a player</h2><p>Type the code from the TV, or scan it with your camera.</p></a>` : `<button class="door" data-v="booth"><h2>Pass-around phone</h2><p>One phone for the whole room, signed in as the host.</p></button>`}</div><p class="note">If someone shared this link with you and you want to host, keep your host and TV windows in the same browser. Your games stay in it, ${window.Phones ? "and nothing needs an account." : "and anything Claude writes uses your own account."}</p></div></div>`;
   }
   app.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
@@ -5218,7 +5258,7 @@ window.Hub = (() => {
   addEventListener("error", e => { try { toast("Problem: " + String(e.message || "unknown").slice(0, 120)); } catch {} });
   addEventListener("hashchange", () => { const h = location.hash.slice(1); if (VIEWS.includes(h) && h !== view) start(h); });
   return { url, go, start, view: () => view, game, mod: () => cur, pick: () => ptr.g, ready: () => ready, db, Countdown, render: () => { cur ? cur.render() : draw(); },
-    boot() { if (window.Phones && joinHash()) return Play.start(joinHash()); const h = location.hash.slice(1); let s = ""; try { s = sessionStorage.getItem("party-view") || ""; } catch {} const v = h === "vote" ? "booth" : VIEWS.includes(h) ? h : VIEWS.includes(s) ? s : ""; if (v) start(v); else draw(); } };
+    boot() { if (window.Phones && joinHash()) return Play.start(joinHash()); if (window.Phones && /^#play/.test(location.hash)) return Play.enter(location.hash.slice(6)); const h = location.hash.slice(1); let s = ""; try { s = sessionStorage.getItem("party-view") || ""; } catch {} const v = h === "vote" ? "booth" : VIEWS.includes(h) ? h : VIEWS.includes(s) ? s : ""; if (v) start(v); else draw(); } };
 })();
 Hub.boot();
 })();
