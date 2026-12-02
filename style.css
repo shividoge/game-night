@@ -591,3 +591,18 @@ a.door{color:inherit;text-decoration:none}
 
 body.tvj{background:var(--ink)}
 .tvj .scr .sound-nag{position:fixed;left:auto;top:auto;right:3vmin;bottom:3vmin;transform:none;width:var(--tvj)}
+/* Motion Cup */
+.mo-evs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.mo-ev{display:grid;gap:8px;text-align:left;padding:16px;border-radius:12px;background:var(--panel2);border:1px solid var(--rule)}.mo-ev b{font:600 20px/24px var(--body)}.mo-ev span{color:var(--mist);font-size:14px;line-height:20px}.mo-ev small{color:var(--dim);font-size:13px}
+.mo-ev.on{border-color:var(--cyan);background:#24304f}
+.mo-top{display:flex;justify-content:space-between;align-items:baseline;gap:16px;font:500 calc(var(--u)*2.2)/1.2 var(--body)}
+#mo-cv{flex:1;min-height:0;width:100%;display:block}
+.mo-board{display:flex;flex-wrap:wrap;gap:calc(var(--u)*1.2);justify-content:center}.mo-board div{display:flex;gap:calc(var(--u)*1);align-items:baseline;padding:calc(var(--u)*.8) calc(var(--u)*1.6);border-radius:calc(var(--u)*.8);background:var(--panel);border:1px solid var(--rule);font:500 calc(var(--u)*2.2)/1 var(--body)}
+.mo-board div.on{border-color:var(--cyan)}.mo-board b{font-weight:600}.mo-board .num{color:var(--gold);font-weight:600}
+.padout{font:600 condensed 56px/1.1 var(--display);text-align:center;padding:24px 0;color:var(--cyan)}
+.grip{min-height:180px;border-radius:16px;background:var(--blue);color:#fff;font:600 20px/26px var(--body);padding:20px;touch-action:none;user-select:none;-webkit-user-select:none}.grip.on{background:#3b70f5;transform:scale(.98)}
+.aim{width:100%;accent-color:var(--blue)}.pins{position:relative;height:72px}.pins i{position:absolute;left:calc(50% + var(--x) * 240px - 6px);top:calc((1.2 - var(--y)) * 300px - 6px);width:12px;height:12px;border-radius:50%;background:var(--line)}.pins i.up{background:var(--ice)}
+.tgt{width:100%;height:auto;aspect-ratio:1;touch-action:none;border-radius:12px}
+.duel .cue{color:var(--gold)}.arrows{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.arrows .vbtn{text-align:center;font-size:40px;min-height:96px}
+.bat{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bat .vbtn{min-height:200px;text-align:center;touch-action:manipulation}
+

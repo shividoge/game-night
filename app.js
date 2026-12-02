@@ -4814,6 +4814,7 @@ window.Phones = (() => {
       roster.push(x = {pid, name, seats: {}}); save();
     }
     seen[pid] = now();
+    if (m.a === "sync" && Number.isFinite(m.t)) return void link.send(pid, {sync: [m.t, now()]}); // lets the phone line its clock up with this one
     if (m.a === "seat" && typeof m.id === "string" && !bind(x)) { // one phone, one player: nobody votes twice
       const g = gid(), md = mod(); if (md?.seats?.().some(p => p.id === m.id) && !owner(g, m.id)) { x.seats[g] = m.id; save(); } }
     if (m.a === "team" && typeof m.id === "string") { const md = mod(); md?.pickTeam?.(md.seats ? bind(x) : x.name, m.id); }
@@ -4860,14 +4861,16 @@ window.Phones = (() => {
   /* the TV runs in the host's browser, so it reads the join link from there */
   const tvQR = () => { const s = lsGet(LS); return s?.room && s.keys?.pub ? `<div class="tvjoin">${qr(`${playURL()}#j=${s.room}.${s.keys.pub}`)}<p>Scan, or go to</p><b class="tvurl">${playShort().split("/").map(esc).join("/<wbr>")}</b><p>and type</p><b class="tvcode">${esc(s.code || "")}</b></div>` : ""; };
   function tvJoin(show) { let e = $("#tvjoin"); document.body.classList.toggle("tvj", !!show && !!lsGet(LS)?.room); if (!show) return e?.remove(); if (!e) { e = document.createElement("div"); e.id = "tvjoin"; document.body.append(e); } const s = (lsGet(LS)?.room || "") + (lsGet(LS)?.code || ""); if (e.dataset.r !== s) { e.dataset.r = s; e.innerHTML = tvQR(); } }
-  return {start, tvJoin, has: (g, id) => { const x = owner(g, id); return !!x && here(x); }, qrPanel: () => room ? qr(url()) : "", code: () => code, get roster() { return roster; }};
+  return {start, tvJoin, has: (g, id) => { const x = owner(g, id); return !!x && here(x); }, qrPanel: () => room ? qr(url()) : "", flush: () => tick(), code: () => code, get roster() { return roster; }};
 })();
 /* ================= the player's phone ================= */
 window.Play = (() => {
   const app = $("#app-hub"); let link, c = null, until = 0, live = 0, at = 0, sent = null, sel = null, kick = null, key = "", j, err = "", typed = "", wl = null;
   const send = m => link?.send(m);
   const act = m => { sent = {...m, a: "act", k: c.k, at: now()}; send(sent); draw(); };
+  let offset = 0, bestRtt = 1e9;
   function onMsg(m) {
+    if (Array.isArray(m?.sync)) { const [t, h] = m.sync.map(Number), rtt = now() - t; if (rtt >= 0 && rtt < bestRtt) { bestRtt = rtt; offset = h - (t + rtt / 2); } return; } // keep the fastest round trip
     if (!m || typeof m !== "object") return; at = now();
     const before = JSON.stringify({...c, left: 0}), after = JSON.stringify({...m, left: 0});
     if (Number.isFinite(m.left)) until = now() + m.left; else until = 0;
@@ -4883,6 +4886,7 @@ window.Play = (() => {
     if (!c) b = `<div class="panel"><h2>${live ? "Waiting for the host" : "Connecting"}</h2><p class="note">${live ? "The host needs Game Night open on their laptop." : "This takes a few seconds. If it stays here, try mobile data instead of Wi-Fi."}</p></div>`;
     else if (t === "join") b = `<form class="panel" id="joinform"><h2>What's your name?</h2><label class="note" for="jname">Use the name the host knows you by.</label><input class="fld" id="jname" maxlength="14" autocomplete="off" autocapitalize="words" enterkeyhint="go" value="${esc(typed || lsGet("gn-me-" + j.room)?.name || "")}" ${err ? `aria-describedby="jerr" aria-invalid="true"` : ""}>${err ? `<p class="note lit-red" id="jerr" role="alert">${esc(err)}</p>` : ""}<button class="big-cta">Join</button></form>`;
     else if (t === "team") b = `<div class="panel"><h2>Pick your team</h2><p class="note">${c.cur ? "Tap the other team to switch. The host can move you too." : "Tap the team you're on."}</p><div class="vlist">${list(c.opts).map(([id, n]) => `<button class="vbtn ${id === c.cur ? "on" : ""}" data-opt="${esc(id)}" aria-pressed="${id === c.cur}">${esc(n)}${id === c.cur ? "<small>You're on this team</small>" : ""}</button>`).join("")}</div></div>`;
+    else if (t === "mo") b = Pad.html(c);
     else if (t === "pick") b = `<div class="panel"><h2>Which one is you?</h2><p class="note">Tap your own name.</p>${opts(list(c.opts))}</div>`;
     else if (sent) b = `<div class="panel"><h2>Sending</h2><p class="note">Hold on a second.</p></div>`;
     else if (c.done) b = `<div class="panel"><h2>${t === "vote" ? "Vote cast" : "Locked in"}</h2><p class="note">${t === "vote" ? "Only the host can see who you picked." : "Look at the TV."}</p></div>`;
@@ -4892,6 +4896,7 @@ window.Play = (() => {
     else if (t === "tank") b = `<div class="panel"><h2>${c.risk ? "Grab a tank" : "Puncture a tank"}</h2><p class="note">${c.risk ? "You're safe if nobody else grabs yours and it isn't punctured." : "You got it right. Pick one to puncture."}</p><div class="tankpick">${Array.from({length: Math.min(6, +c.n || 0)}, (_, i) => `<button class="vbtn" data-c="${i}">${i + 1}</button>`).join("")}</div></div>`;
     else b = `<div class="panel"><h2>${esc(c.h)}</h2><p class="note">${esc(c.p)}</p></div>`;
     app.innerHTML = `<div class="booth"><div class="bhead"><b>${esc(c?.name || "Game Night")}</b><span class="num" id="ptime">${until && !c.done ? mmss(until - now()) : ""}</span></div><p class="note" id="pconn" role="status">${conn()}</p>${b}</div>`;
+    if (t === "mo" && !sent) Pad.mount(c, app, v => act({v}), () => offset);
     if (t !== "join") { const h = app.querySelector("h2"); if (h) { h.tabIndex = -1; } }
   }
   const conn = () => !live ? "Reconnecting. Keep this page open." : c && now() - at > 22000 ? "Can't reach the host right now. Still trying." : "";
@@ -4913,7 +4918,7 @@ window.Play = (() => {
     const me = lsGet("gn-me-" + j.room), go = saved => linkPhone({...j, saved, onMsg, onState: n => { const was = live; live = n; if (n && !was) send({a: "hi", need: 1}); if (!!n !== !!was) draw(); }});
     try { try { link = await go(me?.saved); } catch { link = await go(null); } } catch { app.innerHTML = `<div class="booth"><div class="panel"><h2>That link didn't work</h2><p class="note">Scan the code on the TV again.</p></div></div>`; return; }
     lsSet("gn-me-" + j.room, {...me, saved: link.saved});
-    let i = 0;
+    let i = 0; [0, 400, 900, 1500, 2500].forEach(d => setTimeout(() => send({a: "sync", t: now()}), d)); setInterval(() => send({a: "sync", t: now()}), 15000);
     setInterval(() => { if (++i % 10 === 0) { if (sent && now() - sent.at > 1500) { sent.at = now(); send(sent); } else if (i % 20 === 0 || !c) send({a: "hi", need: !c || now() - at > 12000 ? 1 : 0}); }
       const e = $("#ptime"); if (e) { const s = until && !c?.done ? mmss(until - now()) : ""; if (e.textContent !== s) e.textContent = s; }
       const p = $("#pconn"), s = conn(); if (p && p.textContent !== s) p.textContent = s; }, 250);
@@ -4938,6 +4943,87 @@ window.Play = (() => {
     if (pre && String(pre).length === 6) f.requestSubmit(); else inp.focus();
   }
   return {start, enter};
+})();
+/* ================= phone as a controller: reads the motion sensors and turns a swing into one small message ================= */
+// Samples are degrees per second around the phone's x (b), y (g) and z (a) axes.
+const Swing = {
+  MIN: 300,
+  detect(samples) {
+    let best = null, peak = 0;
+    for (const s of samples) { const m = Math.max(Math.abs(s.b), Math.abs(s.g)); if (m > peak) { peak = m; best = s; } }
+    if (!best || peak < Swing.MIN) return null;
+    const dir = Math.abs(best.g) >= Math.abs(best.b) ? (best.g > 0 ? "right" : "left") : (best.b > 0 ? "up" : "down");
+    return {dir, power: Math.min(1, Math.round(peak / 800 * 100) / 100), t: best.t};
+  }
+};
+const Pad = (() => {
+  let on = false, got = false, buf = [], ori = null, base = null, onSwing = null, last = 0, pend = 0, loop = 0;
+  const askFirst = () => typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function"; // iPhone asks once, from a tap
+  function listen() {
+    if (on) return; on = true;
+    addEventListener("devicemotion", e => { const r = e.rotationRate; if (!r || (r.alpha == null && r.beta == null)) return; got = true;
+      const s = {t: performance.now(), a: r.alpha || 0, b: r.beta || 0, g: r.gamma || 0}; buf.push(s); while (buf.length && s.t - buf[0].t > 900) buf.shift();
+      if (!pend && Math.max(Math.abs(s.b), Math.abs(s.g)) > Swing.MIN && s.t - last > 450) pend = setTimeout(() => { pend = 0; const sw = Swing.detect(buf.filter(x => x.t > s.t - 250)); if (sw) { last = performance.now(); onSwing?.(sw); } }, 120); });
+    addEventListener("deviceorientation", e => { if (e.beta != null) ori = {b: e.beta, g: e.gamma}; });
+  }
+  async function enable() {
+    try { if (askFirst()) { if (await DeviceMotionEvent.requestPermission() !== "granted") return false; try { await DeviceOrientationEvent.requestPermission?.(); } catch {} } listen(); return true; } catch { return false; }
+  }
+  if (!askFirst()) listen();
+  const ARROW = {left: "←", right: "→", up: "↑"}, needBtn = () => askFirst() && !got;
+  const motionBtn = () => needBtn() ? `<button class="big-cta" data-pad="motion">Turn on motion</button><p class="note">So your swings count. Or use the buttons below.</p>` : "";
+  function html(c) {
+    const ev = c.ev;
+    if (ev === "practice") return `<div class="panel"><h2>Practice your swing</h2><p class="note">The host is picking an event. Hold your phone firmly and swing to test it.</p>${motionBtn()}<div class="padout" id="padout" aria-live="polite">${got ? "Swing!" : "Waiting for motion"}</div></div>`;
+    if (ev === "bowl") return `<div class="panel"><h2>Frame ${c.frame} of ${c.of} · ball ${c.roll}</h2><label class="note" for="aim">Aim</label><input type="range" id="aim" class="aim" min="-80" max="80" value="0"><div class="pins">${MotionRules.PINS.map((p, i) => `<i class="${c.standing.includes(i) ? "up" : ""}" style="--x:${p[0]};--y:${p[1]}"></i>`).join("")}</div>${motionBtn()}
+      ${got || askFirst() ? `<button class="grip" data-pad="grip">Hold here, swing your arm forward, let go</button>` : ""}<details class="adv" ${got || askFirst() ? "" : "open"}><summary>Use buttons instead</summary><label class="note" for="pw">Power</label><input type="range" id="pw" min="10" max="100" value="65"><label class="note" for="sp">Curl</label><input type="range" id="sp" min="-100" max="100" value="0"><button class="ghost-cta" data-pad="roll">Roll it</button></details></div>`;
+    if (ev === "arch") return `<div class="panel"><h2>Arrow ${c.n} of ${c.of}</h2><p class="note">Wind ${c.wind > 0 ? "→" : c.wind < 0 ? "←" : ""} ${Math.abs(Math.round(c.wind * 20))}. ${got ? "Tilt to aim. Hold to draw, let go to shoot." : "Drag on the target to aim. Hold to draw, let go to shoot."}</p>${motionBtn()}<canvas class="tgt" id="tgt" width="600" height="600" aria-label="Target: hold to draw, let go to shoot"></canvas></div>`;
+    if (ev === "duel") return c.st === "done" ? `<div class="panel"><h2>Swung</h2><p class="note">Look at the TV.</p></div>`
+      : `<div class="panel duel"><h2>${c.st === "cue" ? `<span class="cue">${ARROW[c.cue]}</span> Swing!` : "Wait for the arrow"}</h2><p class="note">${c.st === "cue" ? "Swing that way now." : "Hold the phone like a sword. Swinging early loses the point."}</p>${motionBtn()}<div class="arrows">${["left", "up", "right"].map(d => `<button class="vbtn" data-pad="dir" data-d="${d}" aria-label="Swing ${d}">${ARROW[d]}</button>`).join("")}</div></div>`;
+    if (ev === "pong") return `<div class="panel"><h2>${c.role === "serve" ? "Your serve" : c.role === "hit" ? "Swing when it reaches you" : "Their shot"}</h2><p class="note">You ${c.me} · them ${c.them}. ${c.role === "wait" ? "Get ready." : "Watch the ball on the TV."}</p>${motionBtn()}<div class="bat"><button class="vbtn" data-pad="bat" data-k="back" ${c.role === "wait" ? "disabled" : ""}>Backhand</button><button class="vbtn" data-pad="bat" data-k="fore" ${c.role === "wait" ? "disabled" : ""}>Forehand</button></div></div>`;
+    return `<div class="panel"><h2>Look at the TV</h2></div>`;
+  }
+  // Wire up one screen. `send(v)` delivers the result; it is called at most once per screen.
+  function mount(c, root, send, offset) {
+    onSwing = null; cancelAnimationFrame(loop); let done = false; const once = v => { if (done) return; done = true; onSwing = null; navigator.vibrate?.(30); send(v); };
+    root.querySelector('[data-pad="motion"]')?.addEventListener("click", async () => { if (await enable()) { root.querySelector('[data-pad="motion"]')?.nextElementSibling?.remove(); root.querySelector('[data-pad="motion"]')?.remove(); } });
+    const host = t => Date.now() - (performance.now() - t) + offset();
+    if (c.ev === "practice") onSwing = s => { const o = root.querySelector("#padout"); if (o) o.textContent = `${ARROW[s.dir] || "↓"} ${Math.round(s.power * 100)}%`; };
+    if (c.ev === "bowl") {
+      const g = root.querySelector('[data-pad="grip"]') || document.createElement("i"), aim = () => +root.querySelector("#aim").value / 100; let from = 0;
+      g.addEventListener("pointerdown", e => { from = performance.now(); g.setPointerCapture?.(e.pointerId); g.classList.add("on"); });
+      g.addEventListener("pointerup", () => { g.classList.remove("on"); const s = buf.filter(x => x.t >= from), end = buf.filter(x => x.t > performance.now() - 160);
+        if (!s.length) return void (g.textContent = "No swing felt. Try again, or use the buttons below.");
+        const peak = Math.max(...s.map(x => Math.abs(x.b))), spin = end.reduce((a, x) => a + x.g, 0) / Math.max(1, end.length);
+        once({x: aim(), speed: Math.min(1, Math.max(.1, peak / 700)), spin: Math.max(-1, Math.min(1, spin / 500))}); });
+      root.querySelector('[data-pad="roll"]').addEventListener("click", () => once({x: aim(), speed: +root.querySelector("#pw").value / 100, spin: +root.querySelector("#sp").value / 100}));
+    }
+    if (c.ev === "arch") {
+      const cv = root.querySelector("#tgt"), x = cv.getContext("2d"); let drawFrom = 0, aimX = (Math.random() - .5) * .9, aimY = (Math.random() - .5) * .9, fx = null, fy = null; base = ori;
+      const pos = () => { const t = performance.now() / 1000, hold = drawFrom ? (performance.now() - drawFrom) / 1000 : 0, sway = .05 + Math.max(0, hold - 2.5) * .08;
+        let px = aimX, py = aimY; if (fx != null && !got) { px = fx; py = fy; } else if (ori && base) { px += (ori.g - base.g) / 30; py += (ori.b - base.b) / 30; }
+        return [px + Math.sin(t * 1.7) * sway, py + Math.cos(t * 1.3) * sway, Math.min(1, hold / 1.5)]; };
+      const frame = () => { const [px, py, pw] = pos(), r = 280; x.clearRect(0, 0, 600, 600);
+        for (let i = 10; i >= 1; i--) { x.fillStyle = ["#f4f4f2", "#f4f4f2", "#2a2a2e", "#2a2a2e", "#2b62f0", "#2b62f0", "#ee5d61", "#ee5d61", "#e0b454", "#e0b454"][10 - i]; x.beginPath(); x.arc(300, 300, r * i / 10, 0, 7); x.fill(); }
+        x.strokeStyle = "#86a8ff"; x.lineWidth = 6; x.beginPath(); x.arc(300 + px * r, 300 + py * r, 26, 0, 7); x.stroke(); if (pw) { x.lineWidth = 10; x.beginPath(); x.arc(300 + px * r, 300 + py * r, 40, -Math.PI / 2, -Math.PI / 2 + pw * Math.PI * 2); x.stroke(); }
+        if (!done) loop = requestAnimationFrame(frame); };
+      const at = e => { const b = cv.getBoundingClientRect(); fx = ((e.clientX - b.left) / b.width - .5) * 2 / .93; fy = ((e.clientY - b.top) / b.height - .5) * 2 / .93; };
+      cv.addEventListener("pointerdown", e => { cv.setPointerCapture?.(e.pointerId); drawFrom = performance.now(); base = ori; if (!got) at(e); });
+      cv.addEventListener("pointermove", e => { if (drawFrom && !got) at(e); });
+      cv.addEventListener("pointerup", () => { if (!drawFrom) return; const [px, py, pw] = pos(); once({x: +px.toFixed(3), y: +py.toFixed(3), power: +pw.toFixed(2)}); });
+      frame();
+    }
+    if (c.ev === "duel" && c.st !== "done") {
+      const seen = performance.now(), go = (dir, t) => c.st === "cue" ? once({dir, rt: Math.max(0, Math.round(t - seen))}) : once({foul: true});
+      onSwing = s => { if (c.st === "ready" && s.power < .6) return; go(s.dir === "down" ? "up" : s.dir, s.t); };
+      root.querySelectorAll('[data-pad="dir"]').forEach(b => b.addEventListener("click", () => go(b.dataset.d, performance.now())));
+    }
+    if (c.ev === "pong" && c.role !== "wait") {
+      onSwing = s => once({t: Math.round(host(s.t)), kind: s.dir === "left" ? "back" : "fore"});
+      root.querySelectorAll('[data-pad="bat"]').forEach(b => b.addEventListener("pointerdown", () => once({t: Math.round(host(performance.now())), kind: b.dataset.k})));
+    }
+  }
+  return {html, mount, enable, get got() { return got; }};
 })();
 /* ================= Low Air: divers answer in turn on one passed phone; wrong answers cost air ================= */
 const LS_SUB = "sub-state-v1", SUB_ROUNDS = [5, 8, 12], RISE_Q = 5, MAX_DIVERS = 20, PASS = 3000, GRACE = 1500;
@@ -5190,6 +5276,301 @@ window.SUB = (() => {
     render, act, clock: () => isOpen() && S.endsAt && !passing() ? {key: S.k, left: left()} : null, timedOut: () => false, resume: () => !["lobby", "over"].includes(S.phase), get S() { return S; }
   };
 })();
+/* ================= Motion Cup: players' phones become controllers (bowling, archery, a sword duel, table tennis) ================= */
+// Rules, kept free of the page so they can be tested on their own. Lane x runs -1..1 across, y 0..1 from the line to the head pin.
+const MotionRules = {
+  PINS: [[0, 0], [-1, 1], [1, 1], [-2, 2], [0, 2], [2, 2], [-3, 3], [-1, 3], [1, 3], [3, 3]].map(([c, r]) => [c * .12, 1 + r * .06]),
+  // Frame totals for `n` frames (null until a frame can be scored), ten-pin rules with bonus rolls in the last frame.
+  bowlScore(rolls, n) {
+    const out = []; let i = 0, cum = 0, ok = true;
+    for (let f = 0; f < n; f++) {
+      const a = rolls[i], b = rolls[i + 1], c = rolls[i + 2];
+      if (a === undefined) { out.push(null); ok = false; continue; }
+      if (a === 10) { i += 1; if (ok && b !== undefined && c !== undefined) out.push(cum += 10 + b + c); else { out.push(null); ok = false; } continue; }
+      i += 2; if (b === undefined) { out.push(null); ok = false; continue; }
+      if (a + b === 10) { if (ok && c !== undefined) out.push(cum += 10 + c); else { out.push(null); ok = false; } continue; }
+      if (ok) out.push(cum += a + b); else out.push(null);
+    }
+    return {frames: out, total: out.reduce((s, x) => x ?? s, 0), done: out[n - 1] != null};
+  },
+  frameDone: (fr, last) => !last ? fr[0] === 10 || fr.length === 2 : fr.length === 3 || (fr.length === 2 && fr[0] + fr[1] < 10),
+  // One throw: x is where it is aimed, speed 0..1, spin -1..1 curls it late. `rnd` decides close calls, so a replay matches.
+  bowlRoll({x, speed, spin}, standing, rnd) {
+    const P = MotionRules.PINS, path = [], at = y => x + .6 * spin * y * y;
+    for (let i = 0; i <= 24; i++) { const y = i / 20, px = at(y); path.push([+px.toFixed(3), +y.toFixed(3)]); if (Math.abs(px) > .9) return {down: [], path, gutter: true}; }
+    const down = new Set();
+    for (const p of standing) for (let y = 1; y <= 1.2; y += .01) if (Math.hypot(at(y) - P[p][0], y - P[p][1]) < .13) { down.add(p); break; }
+    const q = [...down], push = .35 + .6 * speed;
+    while (q.length) { const f = q.shift(); for (const p of standing) if (!down.has(p) && P[p][1] >= P[f][1] - .01 && Math.hypot(P[p][0] - P[f][0], P[p][1] - P[f][1]) < .27 && rnd() < push) { down.add(p); q.push(p); } }
+    return {down: [...down].sort((a, b) => a - b), path, gutter: false};
+  },
+  arrowScore: (x, y) => { const d = Math.hypot(x, y); return d >= 1 ? 0 : 10 - Math.floor(d * 10); },
+  // Weak draws drift with the wind and drop.
+  arrowLand: ({x, y, power}, wind) => ({x: Math.round((x + wind * (1.2 - power)) * 1000) / 1000, y: Math.round((y + (1 - power) * .3) * 1000) / 1000}),
+  // Both swing after the arrow: the right direction wins, the quicker of two right ones wins, swinging early loses.
+  duelJudge(cue, a, b) {
+    if (a?.foul || b?.foul) return a?.foul && b?.foul ? null : a?.foul ? "b" : "a";
+    const ok = s => s && s.dir === cue, A = ok(a), B = ok(b);
+    return A && B ? (a.rt <= b.rt ? "a" : "b") : A ? "a" : B ? "b" : null;
+  },
+  // t is when the swing peaked, T when the ball reached the paddle (both on the host's clock).
+  pongHit(T, t, kind) {
+    const d = t - T, q = Math.abs(d) <= 80 ? "perfect" : Math.abs(d) <= 200 ? "good" : "miss";
+    return {q, angle: Math.max(-1, Math.min(1, Math.round((kind === "back" ? -d : d) / 500 * 100) / 100))};
+  }
+};
+const MO_EVENTS = {
+  bowl: {name: "Bowling", how: "Aim, hold the grip, swing your arm and let go. Twist your wrist to curl it.", who: "Everyone takes turns"},
+  arch: {name: "Archery", how: "Tilt the phone to aim, hold to draw, let go to shoot. Mind the wind.", who: "Everyone takes turns"},
+  duel: {name: "Sword duel", how: "When the arrow shows, swing that way. Fastest right swing lands the hit.", who: "Two at a time"},
+  pong: {name: "Table tennis", how: "Swing as the ball reaches your end. Right on time aims it, late or early angles it.", who: "Two at a time"}
+};
+window.MOT = (() => {
+  const app = $("#app-mo"), LS_MO = "mo-state-v1", R = MotionRules, ALL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  let curView = "", S, lastPhase = null, bc = null, raf = 0;
+  try { bc = new BroadcastChannel("party-mo"); } catch {}
+  const fresh = k => ({rev: k?.rev || 0, phase: "lobby", ev: k?.ev || "bowl", players: k?.players || [], pair: k?.pair || [], set: k?.set || {frames: 3, arrows: 5, duelTo: 3, pongTo: 7}, g: null, wins: k?.wins || {}});
+  const sane = s => s && typeof s === "object" && Array.isArray(s.players) && MO_EVENTS[s.ev] ? {...fresh(), ...(s = window.scrub(s)), players: s.players.filter(p => p?.id && typeof p.name === "string"), ...(s.phase === "play" && !s.g ? {phase: "lobby"} : {})} : null;
+  S = sane(lsGet(LS_MO)) || fresh();
+  const P = id => S.players.find(p => p.id === id), nm = id => P(id)?.name || "?";
+  function commit() { S.rev++; lsSet(LS_MO, S); try { bc?.postMessage(S); } catch {} window.Phones?.flush?.(); render(); }
+  if (bc) bc.onmessage = e => { const d = sane(e.data); if (curView !== "host" && d && d.rev >= S.rev) { S = d; render(); } };
+  addEventListener("storage", e => { if (e.key === LS_MO && curView !== "host") { const d = sane(lsGet(LS_MO)); if (d) { S = d; render(); } } });
+  const rnd = () => Math.random(), key = () => uid(), wind = () => Math.round((rnd() * 1.2 - .6) * 100) / 100;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, +v || 0));
+  /* ---------- starting an event ---------- */
+  function start() {
+    const ids = S.players.map(p => p.id), two = S.pair.filter(id => P(id)).slice(0, 2);
+    if (["duel", "pong"].includes(S.ev)) { if (two.length < 2) { if (ids.length < 2) return toast("Two players need to join first."); S.pair = ids.slice(0, 2); return start(); } }
+    else if (!ids.length) return toast("Players join by scanning the code on the TV.");
+    const t = now();
+    S.g = {bowl: () => ({order: ids, turn: 0, frame: 0, rolls: Object.fromEntries(ids.map(id => [id, []])), cur: [], standing: ALL, k: key(), readyAt: t, last: null}),
+      arch: () => ({order: ids, turn: 0, shots: Object.fromEntries(ids.map(id => [id, []])), wind: wind(), k: key(), readyAt: t, last: null}),
+      duel: () => ({a: S.pair[0], b: S.pair[1], hits: {a: 0, b: 0}, st: "ready", cue: null, cueAt: t + 2500 + rnd() * 2000, got: {}, k: key(), last: null}),
+      pong: () => ({a: S.pair[0], b: S.pair[1], score: {a: 0, b: 0}, serve: "a", hitter: "a", ball: null, rally: 0, k: key(), last: null})}[S.ev]();
+    S.phase = "play"; commit();
+  }
+  const side = (g, id) => g.a === id ? "a" : g.b === id ? "b" : null, other = s => s === "a" ? "b" : "a";
+  function finish(winner) { S.phase = "over"; S.g.winner = winner || null; if (winner) S.wins[winner] = (S.wins[winner] || 0) + 1; commit(); }
+  /* ---------- results of each action ---------- */
+  function bowlThrow(v) {
+    const g = S.g, id = g.order[g.turn], last = g.frame === S.set.frames - 1;
+    const res = R.bowlRoll({x: clamp(v.x, -.85, .85), speed: clamp(v.speed, .1, 1), spin: clamp(v.spin, -1, 1)}, g.standing, rnd);
+    g.rolls[id].push(res.down.length); g.cur.push(res.down.length); g.last = {...res, by: id, before: g.standing, at: now()};
+    g.standing = g.standing.filter(p => !res.down.includes(p)); g.k = key(); g.readyAt = now() + 3600;
+    if (R.frameDone(g.cur, last)) { g.cur = []; g.standing = ALL; if (++g.turn >= g.order.length) { g.turn = 0; if (++g.frame >= S.set.frames) { const tot = id => R.bowlScore(g.rolls[id], S.set.frames).total; return setTimeout(() => finish([...g.order].sort((a, b) => tot(b) - tot(a))[0]), 3800), commit(); } } }
+    else if (last && !g.standing.length) g.standing = ALL; // a strike or spare in the last frame resets the pins
+    commit();
+  }
+  function archShot(v) {
+    const g = S.g, id = g.order[g.turn], land = R.arrowLand({x: clamp(v.x, -1.5, 1.5), y: clamp(v.y, -1.5, 1.5), power: clamp(v.power, 0, 1)}, g.wind), s = R.arrowScore(land.x, land.y);
+    g.shots[id].push({...land, s}); g.last = {...land, s, by: id, at: now()}; g.k = key(); g.wind = wind(); g.readyAt = now() + 2600;
+    if (++g.turn >= g.order.length) g.turn = 0;
+    if (g.order.every(p => g.shots[p].length >= S.set.arrows)) { const tot = id => g.shots[id].reduce((a, x) => a + x.s, 0); setTimeout(() => finish([...g.order].sort((a, b) => tot(b) - tot(a))[0]), 2800); }
+    commit();
+  }
+  function duelJudge() {
+    const g = S.g, w = R.duelJudge(g.cue, g.got.a, g.got.b);
+    g.st = "result"; g.last = {w, cue: g.cue, a: g.got.a || null, b: g.got.b || null, at: now()};
+    if (w) g.hits[w]++;
+    if (w && g.hits[w] >= S.set.duelTo) { commit(); return setTimeout(() => finish(g[w]), 2200); }
+    g.next = now() + 2400; commit();
+  }
+  function pongServe(s, t) { const g = S.g, fl = 1500; g.ball = {from: s, t0: t, t1: t + fl, y0: 0, y1: (rnd() - .5) * .6}; g.hitter = other(s); g.k = key(); g.rally = 0; g.wait = false; }
+  function pongPoint(win) {
+    const g = S.g; g.score[win]++; g.last = {point: win, at: now()}; g.ball = null; g.k = key();
+    const n = g.score.a + g.score.b; g.serve = Math.floor(n / 2) % 2 ? "b" : "a"; g.hitter = g.serve; g.wait = true;
+    if (g.score[win] >= S.set.pongTo && g.score[win] - g.score[other(win)] >= 2) { commit(); return setTimeout(() => finish(g[win]), 2000); }
+    commit();
+  }
+  /* ---------- from players' phones ---------- */
+  function input(id, m) {
+    if (curView !== "host" || S.phase !== "play" || !m || m.k !== S.g.k) return; const g = S.g, v = m.v && typeof m.v === "object" ? m.v : {};
+    if (S.ev === "bowl" && g.order[g.turn] === id && now() >= g.readyAt && g.frame < S.set.frames) bowlThrow(v);
+    else if (S.ev === "arch" && g.order[g.turn] === id && now() >= g.readyAt && g.shots[id].length < S.set.arrows) archShot(v);
+    else if (S.ev === "duel") { const s = side(g, id); if (!s || g.got[s]) return;
+      if (g.st === "ready" && v.foul) { g.got[s] = {foul: true}; g.cue = g.cue || "up"; return duelJudge(); }
+      if (g.st === "cue" && ["left", "right", "up"].includes(v.dir)) { g.got[s] = {dir: v.dir, rt: clamp(v.rt, 0, 5000)}; if (g.got.a && g.got.b) duelJudge(); else commit(); } }
+    else if (S.ev === "pong") { const s = side(g, id); if (s !== g.hitter) return; const t = clamp(v.t, now() - 5000, now() + 1000), kind = v.kind === "back" ? "back" : "fore";
+      if (g.wait || !g.ball) return pongServe(s, Math.max(now(), t)), commit();
+      const h = R.pongHit(g.ball.t1, t, kind); if (h.q === "miss") return pongPoint(other(s));
+      const fl = Math.max(650, 1500 - g.rally * 60 - (h.q === "perfect" ? 150 : 0)); g.rally++;
+      g.ball = {from: s, t0: g.ball.t1, t1: g.ball.t1 + fl, y0: g.ball.y1, y1: clamp(g.ball.y1 + h.angle * .6, -.45, .45), q: h.q}; g.hitter = other(s); g.k = key(); g.last = {hit: s, q: h.q, at: now()}; commit(); }
+  }
+  // what each phone shows
+  function card(id) {
+    const w = (h, p) => ({t: "wait", h, p}), g = S.g;
+    if (S.phase === "lobby") return {t: "mo", ev: "practice"};
+    if (S.phase === "over") return w(g?.winner === id ? "You won" : "Event over", "Look at the TV.");
+    if (S.ev === "bowl" || S.ev === "arch") {
+      if (S.ev === "bowl" ? g.frame >= S.set.frames : g.order.every(p => g.shots[p].length >= S.set.arrows)) return w("That's everyone", "Look at the TV for the result.");
+      const cur = g.order[g.turn]; if (cur !== id) return w(`${nm(cur)} is up`, "Watch the TV. Your phone wakes up on your turn.");
+      if (now() < g.readyAt) return w("Watch the TV", "Your turn comes up in a moment.");
+      return S.ev === "bowl" ? {t: "mo", ev: "bowl", k: g.k, standing: g.standing, frame: g.frame + 1, of: S.set.frames, roll: g.cur.length + 1} : {t: "mo", ev: "arch", k: g.k, wind: g.wind, n: g.shots[id].length + 1, of: S.set.arrows};
+    }
+    const s = side(g, id); if (!s) return w(`${nm(g.a)} vs ${nm(g.b)}`, "Watch the TV. Winner stays on.");
+    if (S.ev === "duel") return {t: "mo", ev: "duel", k: g.k, st: g.got[s] ? "done" : g.st, done: !!g.got[s], cue: g.st === "cue" ? g.cue : null};
+    return {t: "mo", ev: "pong", k: g.k, role: g.hitter === s ? (g.wait || !g.ball ? "serve" : "hit") : "wait", at: g.ball?.t1 || 0, me: g.score[s], them: g.score[other(s)]};
+  }
+  /* ---------- host clock: duel cues and table tennis misses ---------- */
+  setInterval(() => {
+    if (curView !== "host" || S.phase !== "play") return; const g = S.g;
+    if (S.ev === "duel") {
+      if (g.st === "ready" && now() >= g.cueAt) { g.st = "cue"; g.cue = ["left", "right", "up"][Math.floor(rnd() * 3)]; g.cueShown = now(); g.k = key(); commit(); }
+      else if (g.st === "cue" && now() > g.cueShown + 3000) duelJudge();
+      else if (g.st === "result" && g.next && now() >= g.next) { Object.assign(g, {st: "ready", cue: null, got: {}, next: 0, cueAt: now() + 1800 + rnd() * 2500, k: key()}); commit(); }
+    }
+    if (S.ev === "pong" && g.ball && !g.wait && now() > g.ball.t1 + 650) pongPoint(other(g.hitter)); // missed: the swing never arrived
+  }, 50);
+  /* ---------- host screen ---------- */
+  const scoreRows = () => {
+    const g = S.g; if (!g) return [];
+    if (S.ev === "bowl") return g.order.map(id => [id, R.bowlScore(g.rolls[id], S.set.frames).total, R.bowlScore(g.rolls[id], S.set.frames).frames.map(x => x ?? "").join(" · ")]);
+    if (S.ev === "arch") return g.order.map(id => [id, g.shots[id].reduce((a, x) => a + x.s, 0), g.shots[id].map(x => x.s).join(" · ")]);
+    if (S.ev === "duel") return [[g.a, g.hits.a, "hits"], [g.b, g.hits.b, "hits"]];
+    return [[g.a, g.score.a, "points"], [g.b, g.score.b, "points"]];
+  };
+  function guide() {
+    const g = S.g, t = S.phase === "lobby" ? (S.players.length ? "Pick an event and click <b>Start</b>. Players can practise their swing on their phones meanwhile." : "Players scan the code on the TV to join. Their phones become the controllers.")
+      : S.phase === "over" ? "Event over. Pick another event or play this one again."
+      : ["bowl", "arch"].includes(S.ev) ? `<b>${esc(nm(g.order[g.turn]))}</b> is up. They use their own phone.`
+      : `<b>${esc(nm(g.a))}</b> vs <b>${esc(nm(g.b))}</b>. ${S.ev === "duel" ? "Swing the way the arrow points." : "Swing when the ball reaches you."}`;
+    return `<div class="nowbar" role="status"><span>Do this now</span><p>${t}</p></div>`;
+  }
+  function host() {
+    const ev = MO_EVENTS[S.ev], two = ["duel", "pong"].includes(S.ev);
+    const bar = `<div class="hbar"><div class="rd">Motion Cup<small>${S.phase === "lobby" ? "Setup" : esc(ev.name)}</small></div><span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a>${S.phase !== "lobby" ? `<button class="tbtn danger" data-mo="lobby">Back to events</button>` : ""}</div>`;
+    const players = S.players.length ? `<div class="histlist" style="max-height:none">${S.players.map(p => `<div><span>${esc(p.name)}${S.wins[p.id] ? ` <span class="badge s">${S.wins[p.id]} won</span>` : ""}</span><span>${window.Phones?.has("mo", p.id) ? "phone connected" : "no phone"} <button class="pick" data-mo="remove" data-id="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">Remove</button></span></div>`).join("")}</div>` : `<p class="note">Nobody yet. Players scan the code on the TV.</p>`;
+    let m;
+    if (S.phase === "lobby") {
+      const sel = n => `<select class="fld" data-pair="${n}" aria-label="${n ? "Second" : "First"} player">${S.players.map(p => `<option value="${esc(p.id)}" ${(S.pair[n] || S.players[n]?.id) === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`;
+      const opt = {bowl: ["frames", "Frames", [3, 5, 10]], arch: ["arrows", "Arrows each", [3, 5, 8]], duel: ["duelTo", "Hits to win", [3, 5, 7]], pong: ["pongTo", "Points to win", [5, 7, 11]]}[S.ev];
+      m = `<h3>Pick an event</h3><div class="mo-evs">${Object.entries(MO_EVENTS).map(([k, e]) => `<button class="mo-ev ${S.ev === k ? "on" : ""}" data-mo="ev" data-id="${k}" aria-pressed="${S.ev === k}"><b>${e.name}</b><span>${e.how}</span><small>${e.who}</small></button>`).join("")}</div>
+        <div class="setg"><label>${opt[1]}<select class="fld" data-set="${opt[0]}">${opt[2].map(n => `<option ${S.set[opt[0]] === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>${two && S.players.length >= 2 ? `<label>Player one${sel(0)}</label><label>Player two${sel(1)}</label>` : ""}</div>
+        <button class="big-cta" data-mo="start" ${S.players.length >= (two ? 2 : 1) ? "" : "disabled"}>${S.players.length >= (two ? 2 : 1) ? `Start ${ev.name.toLowerCase()}` : two ? "Two players need to join" : "Waiting for players"}</button>`;
+    } else {
+      const rows = scoreRows().sort((a, b) => b[1] - a[1]);
+      m = `<h3>${esc(ev.name)} <small>${S.phase === "over" ? "Final" : "Live"}</small></h3><table class="ptable"><thead><tr><th>Player</th><th class="n">Score</th><th>Detail</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(nm(r[0]))}</td><td class="n">${r[1]}</td><td>${esc(r[2])}</td></tr>`).join("")}</tbody></table>
+        ${S.phase === "play" && ["bowl", "arch"].includes(S.ev) ? `<button class="ghost-cta" data-mo="skip">Skip ${esc(nm(S.g.order[S.g.turn]))}'s turn</button>` : ""}
+        ${S.phase === "over" ? `<button class="big-cta" data-mo="again">${two ? "Next match: winner stays on" : "Play again"}</button>` : `<button class="ghost-cta" data-mo="end">End the event now</button>`}`;
+    }
+    app.innerHTML = `<div class="host">${bar}${guide()}<div class="hgrid"><div class="panel">${m}</div><div class="panel"><h3>Players <small>${S.players.length} joined</small></h3>${players}<p class="note">Phones need motion turned on. On iPhone each player taps <b>Turn on motion</b> once. Anyone can use the on-screen buttons instead.</p></div></div></div>`;
+  }
+  app.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b || b.disabled || curView !== "host") return;
+    if (b.dataset.go) return Hub.go(b.dataset.go);
+    const a = b.dataset.mo; if (!a) return;
+    if (a === "ev") { S.ev = b.dataset.id; return commit(); }
+    if (a === "start") return start();
+    if (a === "remove") { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again"; return; } S.players = S.players.filter(p => p.id !== b.dataset.id); S.pair = S.pair.filter(id => id !== b.dataset.id); return commit(); }
+    if (a === "lobby") { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again"; return; } S.phase = "lobby"; S.g = null; return commit(); }
+    if (a === "end") { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again to end"; return; } const r = scoreRows().sort((x, y) => y[1] - x[1]); return finish(r[0] && r[0][1] > (r[1]?.[1] ?? -1) ? r[0][0] : null); }
+    if (a === "skip") { const g = S.g; if (S.ev === "bowl") { const id = g.order[g.turn]; while (!R.frameDone(g.cur, g.frame === S.set.frames - 1)) { g.rolls[id].push(0); g.cur.push(0); } return bowlThrowSkipDone(); } else { g.shots[g.order[g.turn]].push({x: 9, y: 9, s: 0}); if (++g.turn >= g.order.length) g.turn = 0; g.k = key(); if (g.order.every(p => g.shots[p].length >= S.set.arrows)) return finish(scoreRows().sort((x, y) => y[1] - x[1])[0][0]); return commit(); } }
+    if (a === "again") { if (["duel", "pong"].includes(S.ev) && S.g?.winner) { const ids = S.players.map(p => p.id), w = S.g.winner, loser = S.pair.find(id => id !== w), next = ids.filter(id => id !== w && id !== loser)[0] || loser; S.pair = [w, next]; } return start(); }
+  });
+  function bowlThrowSkipDone() { const g = S.g; g.cur = []; g.standing = ALL; g.k = key(); if (++g.turn >= g.order.length) { g.turn = 0; if (++g.frame >= S.set.frames) return finish(scoreRows().sort((x, y) => y[1] - x[1])[0][0]); } commit(); }
+  app.addEventListener("change", e => { if (curView !== "host") return; const t = e.target; if (t.dataset.set) { S.set[t.dataset.set] = +t.value; commit(); } if (t.dataset.pair) { const p = [S.pair[0] || S.players[0]?.id, S.pair[1] || S.players[1]?.id]; p[+t.dataset.pair] = t.value; if (p[0] === p[1]) p[1 - t.dataset.pair] = S.players.find(x => x.id !== t.value)?.id; S.pair = p; commit(); } });
+  /* ---------- TV: one canvas, drawn every frame from the shared state ---------- */
+  let cv, cx, seen = {}, W = 0, H = 0;
+  const C = {ink: "#141415", panel: "#19191b", line: "#3a3a3e", ice: "#ededed", mist: "#a1a1a6", dim: "#9c9ca2", cyan: "#86a8ff", blue: "#2b62f0", gold: "#e0b454", good: "#4cc38a", bad: "#ee5d61", tb: "#e8925a"};
+  function tv() {
+    const ev = MO_EVENTS[S.ev], top = S.phase === "lobby" ? `<div class="hero"><div class="kicker">Motion Cup</div><div class="huge">${esc(ev.name)}</div><div class="sub">${esc(ev.how)}</div><div class="sub"><b>${S.players.length}</b> ${S.players.length === 1 ? "player" : "players"} joined: ${S.players.map(p => esc(p.name)).join(", ") || "scan the code to join"}</div></div>`
+      : `<div class="mo-top"><span class="kicker">Motion Cup · ${esc(ev.name)}</span><span id="mo-line"></span></div><canvas id="mo-cv" aria-label="${esc(ev.name)}"></canvas><div class="mo-board" id="mo-board"></div>`;
+    const ch = S.phase !== lastPhase; lastPhase = S.phase;
+    app.innerHTML = `<div class="scr"><div class="substage ${ch ? "enter" : ""}">${top}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`;
+    cv = $("#mo-cv"); cx = cv?.getContext("2d"); board();
+    if (ch && S.phase === "over") FX.confetti(); else if (ch) FX.stopConfetti();
+    if (cv && !raf) raf = requestAnimationFrame(draw);
+  }
+  function board() {
+    const b = $("#mo-board"), l = $("#mo-line"); if (!b) return; const g = S.g;
+    b.innerHTML = scoreRows().map(r => `<div class="${(["bowl", "arch"].includes(S.ev) && g.order[g.turn] === r[0] && S.phase === "play") ? "on" : ""}"><b>${esc(nm(r[0]))}</b><span class="num">${r[1]}</span></div>`).join("");
+    if (l) l.innerHTML = S.phase === "over" ? `<b class="lit-gold">${esc(g?.winner ? nm(g.winner) + " wins" : "It's a draw")}</b>`
+      : S.ev === "bowl" ? `Frame ${g.frame + 1} of ${S.set.frames} · <b class="lit-cyan">${esc(nm(g.order[g.turn]))}</b>`
+      : S.ev === "arch" ? `Wind ${g.wind > 0 ? "→" : g.wind < 0 ? "←" : ""} ${Math.abs(Math.round(g.wind * 20))} · <b class="lit-cyan">${esc(nm(g.order[g.turn]))}</b>`
+      : `<b class="lit-cyan">${esc(nm(g.a))}</b> vs <b class="lit-cyan">${esc(nm(g.b))}</b>`;
+  }
+  function size() { if (!cv) return; const r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); if (cv.width !== Math.round(r.width * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); } W = cv.width; H = cv.height; cx.setTransform(1, 0, 0, 1, 0, 0); }
+  const ease = k => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3);
+  function sfx(tag, f) { if (seen[tag]) return; seen[tag] = 1; if (AU.on) f(); }
+  function draw() {
+    raf = 0; if (curView !== "screen" || !cv?.isConnected || S.phase === "lobby") return; size(); cx.clearRect(0, 0, W, H);
+    try { ({bowl: drawBowl, arch: drawArch, duel: drawDuel, pong: drawPong})[S.ev](); } catch (e) { console.error(e); }
+    raf = requestAnimationFrame(draw);
+  }
+  function drawBowl() {
+    const g = S.g, L = g.last, t = L ? (now() - L.at) / 1000 : 9, lw = Math.min(W * .5, H * .95);
+    const X = (x, y) => W / 2 + x * lw / 2 * (1 - y * .55), Y = y => H * .94 - y * H * .78;  // a lane in perspective, far end at the top
+    cx.fillStyle = "#2a2622"; cx.beginPath(); cx.moveTo(X(-1.1, 0), Y(0)); cx.lineTo(X(1.1, 0), Y(0)); cx.lineTo(X(1.1, 1.25), Y(1.25)); cx.lineTo(X(-1.1, 1.25), Y(1.25)); cx.fill();
+    cx.fillStyle = "#c9a26a"; cx.beginPath(); cx.moveTo(X(-.9, 0), Y(0)); cx.lineTo(X(.9, 0), Y(0)); cx.lineTo(X(.9, 1.25), Y(1.25)); cx.lineTo(X(-.9, 1.25), Y(1.25)); cx.fill();
+    cx.strokeStyle = "#0003"; cx.lineWidth = 1; for (let i = -8; i <= 8; i += 2) { cx.beginPath(); cx.moveTo(X(i / 10, 0), Y(0)); cx.lineTo(X(i / 10, 1.25), Y(1.25)); cx.stroke(); }
+    cx.fillStyle = "#2b62f0aa"; for (const a of [-.4, -.2, 0, .2, .4]) { const y = .3; cx.beginPath(); cx.moveTo(X(a, y + .03), Y(y + .03)); cx.lineTo(X(a - .03, y), Y(y)); cx.lineTo(X(a + .03, y), Y(y)); cx.fill(); }
+    const roll = L && t < 3.4, k = roll ? ease(t / 2.2) : 1, up = roll ? (L.before || ALL) : g.standing;
+    const fallen = p => L && roll && L.down.includes(p) && t > 1.9 + .06 * p;
+    for (const p of [...up].sort((a, b) => R.PINS[b][1] - R.PINS[a][1])) {
+      const [px, py] = R.PINS[p], x = X(px, py), y = Y(py), s = lw * .045 * (1 - py * .45), f = fallen(p) ? Math.min(1, (t - 1.9 - .06 * p) * 3) : 0;
+      cx.save(); cx.translate(x, y); cx.rotate(f * (px >= 0 ? 1.3 : -1.3)); cx.globalAlpha = 1 - f * .6;
+      cx.fillStyle = "#f4f4f2"; cx.beginPath(); cx.ellipse(0, -s * 1.6, s * .55, s * 1.6, 0, 0, Math.PI * 2); cx.fill(); cx.fillStyle = C.bad; cx.fillRect(-s * .5, -s * 2.4, s, s * .25); cx.restore();
+    }
+    if (roll) { const path = L.path, i = Math.min(path.length - 1, Math.floor(k * (path.length - 1))), [bx, by] = path[i], r = lw * .07 * (1 - by * .5);
+      cx.fillStyle = "#0006"; cx.beginPath(); cx.ellipse(X(bx, by), Y(by) + r * .7, r, r * .35, 0, 0, Math.PI * 2); cx.fill();
+      const gr = cx.createRadialGradient(X(bx, by) - r * .3, Y(by) - r * .3, r * .1, X(bx, by), Y(by), r); gr.addColorStop(0, "#6d8cff"); gr.addColorStop(1, "#1a2c7a"); cx.fillStyle = gr; cx.beginPath(); cx.arc(X(bx, by), Y(by), r, 0, Math.PI * 2); cx.fill();
+      if (k > .82) sfx("roll" + L.at, () => SFX.thump()); }
+    if (L && t > 2.2 && t < 3.6) { const n = L.down.length, txt = L.gutter ? "Gutter" : n === (L.before || ALL).length && (L.before || ALL).length === 10 ? "Strike" : n === (L.before || ALL).length ? "Spare" : `${n} down`;
+      cx.font = `600 ${Math.round(H * .09)}px "Instrument Sans"`; cx.textAlign = "center"; cx.fillStyle = n === (L.before || ALL).length && !L.gutter ? C.gold : C.ice; cx.fillText(txt, W / 2, H * .5);
+      sfx("res" + L.at, () => n >= 9 ? SFX.bank() : n ? SFX.correct(Math.min(6, n)) : SFX.strike()); }
+  }
+  function drawArch() {
+    const g = S.g, L = g.last, r = Math.min(W, H) * .38, cx0 = W / 2, cy0 = H * .5;
+    const rings = [["#f4f4f2", "#cfcfcb"], ["#2a2a2e", "#3a3a3e"], [C.blue, "#4a7cff"], [C.bad, "#ff8a8d"], [C.gold, "#ffd98a"]];
+    for (let i = 10; i >= 1; i--) { cx.fillStyle = rings[Math.floor((10 - i) / 2)][i % 2]; cx.beginPath(); cx.arc(cx0, cy0, r * i / 10, 0, Math.PI * 2); cx.fill(); }
+    cx.strokeStyle = "#0004"; cx.lineWidth = 1; for (let i = 1; i <= 10; i++) { cx.beginPath(); cx.arc(cx0, cy0, r * i / 10, 0, Math.PI * 2); cx.stroke(); }
+    const t = L ? (now() - L.at) / 1000 : 9;
+    for (const id of g.order) g.shots[id].forEach((s, i) => { if (s.x > 5 || (L && s === g.shots[L.by].at(-1) && L.by === id && t < .9)) return; const x = cx0 + s.x * r, y = cy0 + s.y * r; cx.fillStyle = id === L?.by && i === g.shots[id].length - 1 ? C.cyan : "#141415"; cx.beginPath(); cx.arc(x, y, r * .03, 0, Math.PI * 2); cx.fill(); cx.strokeStyle = C.ice; cx.lineWidth = 2; cx.stroke(); });
+    if (L && t < .9) { const k = ease(t / .9), sx = cx0 + L.x * r * k, sy = cy0 + H * .5 * (1 - k) + L.y * r * k, sz = r * (.2 - .17 * k); cx.strokeStyle = C.ice; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(sx, sy); cx.lineTo(sx, sy + sz); cx.stroke(); }
+    if (L && t >= .9 && t < 2.6) { sfx("hit" + L.at, () => L.s >= 9 ? SFX.bank() : L.s ? SFX.ding() : SFX.strike()); cx.font = `600 ${Math.round(H * .1)}px "Instrument Sans"`; cx.textAlign = "center"; cx.fillStyle = L.s >= 9 ? C.gold : C.ice; cx.fillText(L.s ? `${L.s}` : "Miss", cx0 + r * 1.6, cy0); }
+    const wd = g.wind; cx.strokeStyle = C.cyan; cx.lineWidth = 4; cx.beginPath(); cx.moveTo(cx0 - r * 1.6, H * .12); cx.lineTo(cx0 - r * 1.6 + wd * r, H * .12); cx.stroke(); cx.fillStyle = C.mist; cx.font = `500 ${Math.round(H * .035)}px "Instrument Sans"`; cx.textAlign = "center"; cx.fillText("Wind", cx0 - r * 1.6 + wd * r / 2, H * .08);
+  }
+  function drawDuel() {
+    const g = S.g, L = g.last, t = L ? (now() - L.at) / 1000 : 9, gy = H * .8, push = s => (g.hits[s] / S.set.duelTo) * W * .18;
+    cx.fillStyle = C.panel; cx.fillRect(W * .12, gy, W * .76, H * .05); cx.fillStyle = C.line; cx.fillRect(W * .12, gy, W * .76, 3);
+    const fig = (x, dir, col, hit, swing) => { const h = H * .34, rk = hit ? Math.sin(Math.min(1, t * 3) * Math.PI) * .25 * -dir : 0; cx.save(); cx.translate(x, gy); cx.rotate(rk);
+      cx.strokeStyle = col; cx.lineWidth = H * .018; cx.lineCap = "round"; cx.beginPath(); cx.moveTo(0, 0); cx.lineTo(0, -h * .6); cx.stroke(); cx.beginPath(); cx.arc(0, -h * .72, h * .1, 0, Math.PI * 2); cx.fillStyle = col; cx.fill();
+      const a = swing ? -.2 : -1.1; cx.strokeStyle = C.ice; cx.lineWidth = H * .01; cx.beginPath(); cx.moveTo(dir * h * .08, -h * .45); cx.lineTo(dir * h * .08 + dir * Math.cos(a) * h * .55, -h * .45 + Math.sin(a) * h * .55); cx.stroke(); cx.restore(); };
+    const res = g.st === "result" && L, xa = W * .36 - push("b"), xb = W * .64 + push("a");
+    fig(xa, 1, C.cyan, res && L.w === "b", res && L.w === "a"); fig(xb, -1, C.tb, res && L.w === "a", res && L.w === "b");
+    cx.textAlign = "center"; cx.font = `600 ${Math.round(H * .045)}px "Instrument Sans"`; cx.fillStyle = C.cyan; cx.fillText(nm(g.a), xa, gy + H * .12); cx.fillStyle = C.tb; cx.fillText(nm(g.b), xb, gy + H * .12);
+    cx.font = `600 ${Math.round(H * .14)}px "Instrument Sans"`; cx.fillStyle = C.ice;
+    if (g.st === "ready") cx.fillText("Ready", W / 2, H * .3);
+    if (g.st === "cue") { sfx("cue" + g.k, () => SFX.beep?.(3)); cx.fillStyle = C.gold; cx.font = `600 ${Math.round(H * .3)}px "Instrument Sans"`; cx.fillText({left: "←", right: "→", up: "↑"}[g.cue], W / 2, H * .38); }
+    if (res && t < 2.4) { sfx("duel" + L.at, () => L.w ? SFX.strike() : SFX.whoosh()); cx.font = `600 ${Math.round(H * .08)}px "Instrument Sans"`; cx.fillStyle = L.w ? C.gold : C.mist;
+      const why = s => L[s]?.foul ? "swung too early" : !L[s] ? "didn't swing" : L[s].dir !== L.cue ? "swung the wrong way" : `${L[s].rt} ms`;
+      cx.fillText(L.w ? `${nm(g[L.w])} lands it` : "Nobody lands it", W / 2, H * .22); cx.font = `500 ${Math.round(H * .04)}px "Instrument Sans"`; cx.fillStyle = C.mist; cx.fillText(`${nm(g.a)}: ${why("a")}  ·  ${nm(g.b)}: ${why("b")}`, W / 2, H * .3); }
+  }
+  function drawPong() {
+    const g = S.g, tw = W * .7, th = H * .62, x0 = (W - tw) / 2, y0 = H * .2, T = now();
+    cx.fillStyle = "#1c3b6b"; cx.fillRect(x0, y0, tw, th); cx.strokeStyle = C.ice; cx.lineWidth = 3; cx.strokeRect(x0, y0, tw, th); cx.beginPath(); cx.moveTo(x0, y0 + th / 2); cx.lineTo(x0 + tw, y0 + th / 2); cx.stroke();
+    cx.fillStyle = "#ededed88"; cx.fillRect(x0 + tw / 2 - 2, y0 - 10, 4, th + 20);
+    const pad = (s, x) => { cx.fillStyle = s === "a" ? C.cyan : C.tb; cx.beginPath(); cx.arc(x, y0 + th / 2, H * .05, 0, Math.PI * 2); cx.fill(); cx.font = `600 ${Math.round(H * .045)}px "Instrument Sans"`; cx.textAlign = "center"; cx.fillText(`${nm(g[s])}  ${g.score[s]}`, x, y0 + th + H * .09); };
+    pad("a", x0 - W * .04); pad("b", x0 + tw + W * .04);
+    if (g.ball) { const k = Math.max(0, Math.min(1.15, (T - g.ball.t0) / (g.ball.t1 - g.ball.t0))), from = g.ball.from === "a" ? x0 : x0 + tw, to = g.ball.from === "a" ? x0 + tw : x0;
+      const bx = from + (to - from) * k, by = y0 + th / 2 + (g.ball.y0 + (g.ball.y1 - g.ball.y0) * k) * th, hop = Math.abs(Math.sin(k * Math.PI)) * H * .08;
+      cx.fillStyle = "#0007"; cx.beginPath(); cx.ellipse(bx, by, H * .018, H * .008, 0, 0, Math.PI * 2); cx.fill(); cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(bx, by - hop, H * .018, 0, Math.PI * 2); cx.fill();
+      if (k > .5) sfx("bounce" + g.k, () => SFX.flip()); }
+    else { cx.font = `600 ${Math.round(H * .06)}px "Instrument Sans"`; cx.textAlign = "center"; cx.fillStyle = C.ice; cx.fillText(`${nm(g[g.serve])} serves: swing to start`, W / 2, y0 - H * .05); }
+    const L = g.last; if (L?.point && T - L.at < 1600) { sfx("pt" + L.at, () => SFX.wrong()); cx.font = `600 ${Math.round(H * .08)}px "Instrument Sans"`; cx.fillStyle = C.gold; cx.fillText(`Point ${nm(g[L.point])}`, W / 2, y0 + th / 2); }
+    if (L?.hit && T - L.at < 400) sfx("hit" + L.at, () => SFX.thump());
+  }
+  function render() { if (curView === "host") host(); else if (curView === "screen") tv(); }
+  return {
+    show(v) { curView = v; lastPhase = null; seen = {}; render(); },
+    hide() { curView = ""; app.innerHTML = ""; FX.stopConfetti(); },
+    render, get S() { return S; },
+    seats: () => S.players.map(p => ({id: p.id, name: p.name})), lobby: () => S.phase === "lobby",
+    addSeat: name => { if (S.players.length >= 24) return null; const p = {id: uid(), name}; S.players.push(p); commit(); return p.id; }, card, input,
+    clock: () => null, timedOut: () => false, resume: () => S.phase === "play"
+  };
+})();
 /* ================= the shell: picks the view, the game, and runs the countdown ================= */
 const GAMES = {
   ll: {name: "Loosest Link", mod: () => window.LL, how: "A quiz with a chain of points. Vote someone out each round.", who: "4 to 15 players, or two teams", phones: "One phone, passed around to vote"},
@@ -5197,6 +5578,7 @@ const GAMES = {
   hive: {name: "Hive Mind", mod: () => window.HIVE, how: "Guess the most popular answers before three strikes.", who: "Two teams", phones: "No phone needed"},
   sub: {name: "Low Air", mod: () => window.SUB, how: "Divers answer trivia. Wrong answers cost air. Race to the surface.", who: "2 to 20 players", phones: "One phone, passed around"}
 };
+if (window.MOT) GAMES.mo = {name: "Motion Cup", mod: () => window.MOT, how: "Phones become controllers: bowling, archery, a sword duel and table tennis.", who: "1 to 24 players", phones: "Everyone's phone is the controller"};
 if (window.Phones) { GAMES.ll.phones = "Everyone votes on their own phone"; GAMES.sub.phones = "Everyone answers on their own phone"; }
 window.Hub = (() => {
   const app = $("#app-hub"), LS_PTR = "party-ptr", VIEWS = ["host", "screen", "booth"];
