@@ -574,13 +574,20 @@ a.tbtn,a.tbtn:visited{color:var(--ice)}.qtab{line-height:1.4!important}
 #phones[open]{display:grid;gap:16px}#phones::backdrop{background:#0f0f10cc}#phones h2{margin:0;font:600 28px/32px var(--display)}
 .joinrow{display:grid;grid-template-columns:220px 1fr;gap:20px;align-items:center}.qr{display:block;width:100%;height:auto;border-radius:8px}
 .joinrow .ghost-cta{margin-top:16px}.steps .joinrow{grid-template-columns:180px 1fr}
-#tvjoin .tvjoin{position:fixed;right:2vmin;top:2vmin;z-index:30;width:min(40vh,23vw);background:var(--panel);border:1px solid var(--rule2);border-radius:12px;padding:1.4vmin;text-align:center}
-#tvjoin p{margin:1vmin 0 0;font:600 max(13px,2vmin)/1.2 var(--body)}
 .booth .bhead b{overflow-wrap:anywhere}.booth .bhead .num{font-size:24px;font-variant-numeric:tabular-nums}.booth h2.phq{font:600 22px/30px var(--body)}
 #pconn:empty{display:none}.vbtn{overflow-wrap:anywhere}.web [data-act=gen],.web [data-s=gen],.web [data-gen]{display:none}.web .host{padding-bottom:84px}
 .tapfor{display:grid;gap:8px}.tapfor>div{display:flex;align-items:center;justify-content:space-between;gap:12px}.tapfor span+span{display:flex;gap:8px}.tapfor .pick{min-width:44px;min-height:44px}
 @media(max-width:560px){.joinrow,.steps .joinrow{grid-template-columns:1fr}}
-#tvjoin .tvurl{display:block;font:600 max(15px,2.8vmin)/1.2 var(--body);color:var(--cyan);overflow-wrap:anywhere}
-#tvjoin .tvcode{display:block;font:600 condensed max(32px,8vmin)/1 var(--display);letter-spacing:.08em;font-variant-numeric:tabular-nums}
 .roomcode{color:var(--cyan);letter-spacing:.06em}.codein{font:600 condensed 44px/1 var(--display);letter-spacing:.2em;text-align:center;text-transform:uppercase}
 a.door{color:inherit;text-decoration:none}
+/* TV join panel: its own column on the right, so it never covers the game. Text is sized to the panel. */
+.tvj{--tvj:min(34vh,24vw)}
+.tvj .scr{right:calc(var(--tvj) + 6vmin);--u:min(calc((100vw - var(--tvj) - 6vmin) / 100),1.78vh)}
+#tvjoin .tvjoin{position:fixed;right:3vmin;top:50%;transform:translateY(-50%);z-index:30;width:var(--tvj);background:var(--panel);border:1px solid var(--rule2);border-radius:12px;padding:calc(var(--tvj) * .06);text-align:center;display:grid;gap:calc(var(--tvj) * .03)}
+#tvjoin .qr{border-radius:6px}
+#tvjoin p{margin:0;font:600 calc(var(--tvj) * .075)/1.2 var(--body);color:var(--mist)}
+#tvjoin .tvurl{display:block;font:600 calc(var(--tvj) * .08)/1.25 var(--body);color:var(--cyan);overflow-wrap:normal;text-wrap:balance}
+#tvjoin .tvcode{display:block;font:600 condensed calc(var(--tvj) * .19)/1 var(--display);letter-spacing:.06em;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+body.tvj{background:var(--ink)}
+.tvj .scr .sound-nag{position:fixed;left:auto;top:auto;right:3vmin;bottom:3vmin;transform:none;width:var(--tvj)}

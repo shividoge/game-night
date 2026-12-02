@@ -4858,8 +4858,8 @@ window.Phones = (() => {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") link?.wake(); });
   addEventListener("online", () => link?.wake());
   /* the TV runs in the host's browser, so it reads the join link from there */
-  const tvQR = () => { const s = lsGet(LS); return s?.room && s.keys?.pub ? `<div class="tvjoin">${qr(`${playURL()}#j=${s.room}.${s.keys.pub}`)}<p>Scan, or go to</p><b class="tvurl">${esc(playShort())}</b><p>and type</p><b class="tvcode">${esc(s.code || "")}</b></div>` : ""; };
-  function tvJoin(show) { let e = $("#tvjoin"); if (!show) return e?.remove(); if (!e) { e = document.createElement("div"); e.id = "tvjoin"; document.body.append(e); } const s = (lsGet(LS)?.room || "") + (lsGet(LS)?.code || ""); if (e.dataset.r !== s) { e.dataset.r = s; e.innerHTML = tvQR(); } }
+  const tvQR = () => { const s = lsGet(LS); return s?.room && s.keys?.pub ? `<div class="tvjoin">${qr(`${playURL()}#j=${s.room}.${s.keys.pub}`)}<p>Scan, or go to</p><b class="tvurl">${playShort().split("/").map(esc).join("/<wbr>")}</b><p>and type</p><b class="tvcode">${esc(s.code || "")}</b></div>` : ""; };
+  function tvJoin(show) { let e = $("#tvjoin"); document.body.classList.toggle("tvj", !!show && !!lsGet(LS)?.room); if (!show) return e?.remove(); if (!e) { e = document.createElement("div"); e.id = "tvjoin"; document.body.append(e); } const s = (lsGet(LS)?.room || "") + (lsGet(LS)?.code || ""); if (e.dataset.r !== s) { e.dataset.r = s; e.innerHTML = tvQR(); } }
   return {start, tvJoin, has: (g, id) => { const x = owner(g, id); return !!x && here(x); }, qrPanel: () => room ? qr(url()) : "", code: () => code, get roster() { return roster; }};
 })();
 /* ================= the player's phone ================= */
