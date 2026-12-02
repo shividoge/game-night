@@ -5547,19 +5547,48 @@ window.MOT = (() => {
       const why = s => L[s]?.foul ? "swung too early" : !L[s] ? "didn't swing" : L[s].dir !== L.cue ? "swung the wrong way" : `${L[s].rt} ms`;
       cx.fillText(L.w ? `${nm(g[L.w])} lands it` : "Nobody lands it", W / 2, H * .22); cx.font = `500 ${Math.round(H * .04)}px "Instrument Sans"`; cx.fillStyle = C.mist; cx.fillText(`${nm(g.a)}: ${why("a")}  ·  ${nm(g.b)}: ${why("b")}`, W / 2, H * .3); }
   }
+  // Table tennis in 3D: a camera behind player one looks down the table. World units are metres; the table is 2.74 long, 1.525 wide, 0.76 high.
   function drawPong() {
-    const g = S.g, tw = W * .7, th = H * .62, x0 = (W - tw) / 2, y0 = H * .2, T = now();
-    cx.fillStyle = "#1c3b6b"; cx.fillRect(x0, y0, tw, th); cx.strokeStyle = C.ice; cx.lineWidth = 3; cx.strokeRect(x0, y0, tw, th); cx.beginPath(); cx.moveTo(x0, y0 + th / 2); cx.lineTo(x0 + tw, y0 + th / 2); cx.stroke();
-    cx.fillStyle = "#ededed88"; cx.fillRect(x0 + tw / 2 - 2, y0 - 10, 4, th + 20);
-    const pad = (s, x) => { cx.fillStyle = s === "a" ? C.cyan : C.tb; cx.beginPath(); cx.arc(x, y0 + th / 2, H * .05, 0, Math.PI * 2); cx.fill(); cx.font = `600 ${Math.round(H * .045)}px "Instrument Sans"`; cx.textAlign = "center"; cx.fillText(`${nm(g[s])}  ${g.score[s]}`, x, y0 + th + H * .09); };
-    pad("a", x0 - W * .04); pad("b", x0 + tw + W * .04);
-    if (g.ball) { const k = Math.max(0, Math.min(1.15, (T - g.ball.t0) / (g.ball.t1 - g.ball.t0))), from = g.ball.from === "a" ? x0 : x0 + tw, to = g.ball.from === "a" ? x0 + tw : x0;
-      const bx = from + (to - from) * k, by = y0 + th / 2 + (g.ball.y0 + (g.ball.y1 - g.ball.y0) * k) * th, hop = Math.abs(Math.sin(k * Math.PI)) * H * .08;
-      cx.fillStyle = "#0007"; cx.beginPath(); cx.ellipse(bx, by, H * .018, H * .008, 0, 0, Math.PI * 2); cx.fill(); cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(bx, by - hop, H * .018, 0, Math.PI * 2); cx.fill();
-      if (k > .5) sfx("bounce" + g.k, () => SFX.flip()); }
-    else { cx.font = `600 ${Math.round(H * .06)}px "Instrument Sans"`; cx.textAlign = "center"; cx.fillStyle = C.ice; cx.fillText(`${nm(g[g.serve])} serves: swing to start`, W / 2, y0 - H * .05); }
-    const L = g.last; if (L?.point && T - L.at < 1600) { sfx("pt" + L.at, () => SFX.wrong()); cx.font = `600 ${Math.round(H * .08)}px "Instrument Sans"`; cx.fillStyle = C.gold; cx.fillText(`Point ${nm(g[L.point])}`, W / 2, y0 + th / 2); }
+    const g = S.g, T = now(), TL = 2.74, TW = 1.525, TH = .76, f = H * 1.7, p = .45, cam = {x: 0, y: 2.4, z: -3.6}, cp = Math.cos(p), sp = Math.sin(p);
+    const pr = (x, y, z) => { const dy = y - cam.y, dz = z - cam.z, yc = dy * cp + dz * sp, zc = dz * cp - dy * sp; return [W / 2 + (x - cam.x) * f / zc, H * .67 - yc * f / zc, f / zc]; };
+    const poly = (pts, fill, stroke, lw) => { cx.beginPath(); pts.forEach((q, i) => { const [a, b] = pr(...q); i ? cx.lineTo(a, b) : cx.moveTo(a, b); }); cx.closePath(); if (fill) { cx.fillStyle = fill; cx.fill(); } if (stroke) { cx.strokeStyle = stroke; cx.lineWidth = lw || 2; cx.stroke(); } };
+    // floor: a lit circle on a dark arena
+    const [fx, fy, fs] = pr(0, 0, TL / 2), gl = cx.createRadialGradient(fx, fy, 0, fx, fy, fs * 4.2); gl.addColorStop(0, "#2a3346"); gl.addColorStop(1, C.ink); cx.fillStyle = gl; cx.fillRect(0, 0, W, H);
+    poly([[-4, 0, -1.6], [4, 0, -1.6], [4, 0, 4.6], [-4, 0, 4.6]], null, "#ffffff10", 1);
+    const ball = g.ball, k = ball ? Math.max(0, Math.min(1.15, (T - ball.t0) / (ball.t1 - ball.t0))) : 0;
+    const za = -.35, zb = TL + .35, pos = () => { const from = ball.from === "a" ? za : zb, to = ball.from === "a" ? zb : za, z = from + (to - from) * k, x = (ball.y0 + (ball.y1 - ball.y0) * k) * TW * 1.4;
+      const bk = .72, h = k < bk ? .3 * (1 - k / bk) + .42 * Math.sin(Math.PI * k / bk) * .6 : .34 * Math.sin(Math.PI * Math.min(1, (k - bk) / (1 - bk + .3)));  // one bounce on the far side, then up to the paddle
+      return [x, TH + Math.max(0, h), z]; };
+    const behind = ball && (ball.from === "a" ? k > .5 : k < .5); // ball on the far half draws before the net
+    const drawBall = () => { if (!ball) return; const [x, y, z] = pos(), [sx, sy, ss] = pr(x, TH, z), [bx, by, bs] = pr(x, y, z); cx.fillStyle = "#0008"; cx.beginPath(); cx.ellipse(sx, sy, ss * .03, ss * .012, 0, 0, Math.PI * 2); cx.fill();
+      const gr = cx.createRadialGradient(bx - bs * .008, by - bs * .008, bs * .003, bx, by, bs * .022); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "#d9d9d4"); cx.fillStyle = gr; cx.beginPath(); cx.arc(bx, by, Math.max(3, bs * .022), 0, Math.PI * 2); cx.fill(); };
+    const L = g.last, swingOf = s => L?.hit === s && T - L.at < 350 ? Math.sin((T - L.at) / 350 * Math.PI) : 0;
+    const player = (s, z, near) => { // torso, legs, head and a paddle arm that swings when they hit
+      const col = s === "a" ? C.cyan : C.tb, x = (near ? -.75 : 0) + (ball && g.hitter === s ? pos()[0] * .6 : 0), sw = swingOf(s), P = (dx, y) => pr(x + dx, y, z), [hx, hy, hs] = P(0, 1.62);
+      cx.globalAlpha = near ? .45 : 1; cx.strokeStyle = col; cx.fillStyle = col; cx.lineCap = "round";
+      cx.lineWidth = hs * .07; for (const d of [-.11, .11]) { const [a1, b1] = P(d * .6, .9), [a2, b2] = P(d, 0); cx.beginPath(); cx.moveTo(a1, b1); cx.lineTo(a2, b2); cx.stroke(); }
+      const [t1, u1] = P(0, .92), [t2, u2] = P(0, 1.42); cx.lineWidth = hs * .2; cx.beginPath(); cx.moveTo(t1, u1); cx.lineTo(t2, u2); cx.stroke();
+      cx.beginPath(); cx.arc(hx, hy, hs * .1, 0, Math.PI * 2); cx.fill();
+      const [sx, sy] = P(.14, 1.38), ang = (near ? -.5 : .5) + sw * (near ? 1.9 : -1.9), px = sx + Math.cos(ang) * hs * .3, py = sy + Math.sin(ang) * hs * .18;
+      cx.lineWidth = hs * .055; cx.beginPath(); cx.moveTo(sx, sy); cx.lineTo(px, py); cx.stroke();
+      cx.fillStyle = "#c9363b"; cx.beginPath(); cx.ellipse(px, py, hs * .07, hs * .085, ang, 0, Math.PI * 2); cx.fill(); cx.globalAlpha = 1;
+    };
+    player("b", TL + .6, false); // far player first, so the table hides their legs
+    // table: legs, side, top, lines
+    for (const [x, z] of [[-.65, .3], [.65, .3], [-.65, 2.44], [.65, 2.44]]) poly([[x - .03, 0, z], [x + .03, 0, z], [x + .03, TH, z], [x - .03, TH, z]], "#0b0f18");
+    poly([[-TW / 2, TH - .05, 0], [TW / 2, TH - .05, 0], [TW / 2, TH, 0], [-TW / 2, TH, 0]], "#0f2a55");
+    poly([[-TW / 2, TH, 0], [TW / 2, TH, 0], [TW / 2, TH, TL], [-TW / 2, TH, TL]], "#1f4f9e", "#ededed", 3);
+    poly([[0, TH, 0], [0, TH, TL]], null, "#ededed99", 1.5);
+    if (behind) drawBall();
+    poly([[-TW / 2 - .15, TH, TL / 2], [TW / 2 + .15, TH, TL / 2], [TW / 2 + .15, TH + .15, TL / 2], [-TW / 2 - .15, TH + .15, TL / 2]], "#ededed2e", "#ededed", 2);
+    if (!behind) drawBall();
+    player("a", -.6, true);
+    if (ball && k > .7) sfx("bounce" + g.k, () => SFX.flip());
+    cx.textAlign = "center"; cx.fillStyle = C.ice; cx.font = `600 ${Math.round(H * .055)}px "Instrument Sans"`;
+    if (!ball) cx.fillText(`${nm(g[g.serve])} serves: swing to start`, W / 2, H * .1);
+    if (L?.point && T - L.at < 1600) { sfx("pt" + L.at, () => SFX.wrong()); cx.font = `600 ${Math.round(H * .09)}px "Instrument Sans"`; cx.fillStyle = C.gold; cx.fillText(`Point ${nm(g[L.point])}`, W * .66, H * .86); }
     if (L?.hit && T - L.at < 400) sfx("hit" + L.at, () => SFX.thump());
+    if (L?.q === "perfect" && L.hit && T - L.at < 900) { cx.font = `600 ${Math.round(H * .05)}px "Instrument Sans"`; cx.fillStyle = C.gold; cx.fillText("Perfect", W * .66, H * .86); }
   }
   function render() { if (curView === "host") host(); else if (curView === "screen") tv(); }
   return {
