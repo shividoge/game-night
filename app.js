@@ -4895,12 +4895,12 @@ window.Play = (() => {
     else if (t === "choose") b = `<h2>${esc(c.h)}</h2><div class="vlist">${list(c.opts).map(([i, x]) => `<button class="vbtn" data-opt="${esc(i)}">${esc(x)}</button>`).join("")}</div>`;
     else if (t === "pick") b = `<div class="panel"><h2>Which one is you?</h2><p class="note">Tap your own name.</p>${opts(list(c.opts))}</div>`;
     else if (sent) b = `<div class="panel"><h2>Sending</h2><p class="note">Hold on a second.</p></div>`;
-    else if (c.done) b = `<div class="panel"><h2>${t === "vote" ? "Vote cast" : "Locked in"}</h2><p class="note">${t === "vote" ? "Only the host can see who you picked." : "Look at the TV."}</p></div>`;
+    else if (c.done) b = `<div class="panel"><h2>${t === "vote" ? "Vote cast" : "Locked in"}</h2>${c.mine ? `<p class="mine">${esc(c.mine)}</p>` : ""}<p class="note">${t === "vote" ? "Only the host can see who you picked." : "Look at the TV."}</p></div>`;
     else if (t === "vote") { const who = list(c.opts).find(o => o[0] === sel); b = who ? `<div class="panel"><h2>Vote ${esc(who[1])} out?</h2><button class="big-cta" data-ok>Cast my vote</button>${back}</div>` : `<div class="panel"><h2>Who should leave ${c.team ? "your team" : "the line"}?</h2>${opts(list(c.opts), "out")}</div>`; }
     else if (t === "ask" && c.kick && kick == null) b = `<div class="panel"><h2>How hard do you kick?</h2><p class="note">You're ${+c.depth || 0} metres down. Right: you rise that far. Wrong: you sink half of it.</p><div class="vlist">${[10, 20, 30].map(n => `<button class="vbtn" data-kick="${n}">${n} metres</button>`).join("")}</div></div>`;
     else if (t === "ask") b = `<h2 class="phq">${esc(c.q)}</h2><form class="typeans" id="ansform"><input class="fld ansin" id="ansin" maxlength="40" autocomplete="off" autocorrect="off" enterkeyhint="done" aria-label="Your answer" placeholder="Type your answer"><button class="big-cta">Lock in</button></form>`;
     else if (t === "tank") b = `<div class="panel"><h2>${c.risk ? "Grab a tank" : "Puncture a tank"}</h2><p class="note">${c.risk ? "You're safe if nobody else grabs yours and it isn't punctured." : "You got it right. Pick one to puncture."}</p><div class="tankpick">${Array.from({length: Math.min(6, +c.n || 0)}, (_, i) => `<button class="vbtn" data-c="${i}">${i + 1}</button>`).join("")}</div></div>`;
-    else b = `<div class="panel"><h2>${esc(c.h)}</h2><p class="note">${esc(c.p)}</p></div>`;
+    else b = `<div class="panel"><h2>${esc(c.h)}</h2>${c.mine ? `<p class="mine">${esc(c.mine)}</p>` : ""}<p class="note">${esc(c.p)}</p></div>`;
     app.dataset.g = /^\w{1,8}$/.test(c?.g || "") ? c.g : ""; // the phone takes the colour of the game being played
     app.innerHTML = `<div class="booth"><div class="bhead"><b>${esc(c?.name || "Game Night")}</b><span class="num" id="ptime">${until && !c.done ? mmss(until - now()) : ""}</span></div><p class="note" id="pconn" role="status">${conn()}</p>${b}</div>`;
     if (["ask", "num", "text"].includes(t) && !sent && !c.done) $("#ansin")?.focus();
@@ -4972,17 +4972,26 @@ const DiveRules = {
   turnSeen: (c, t, sec) => t > c.endsAt ? null : DiveRules.turnClock(t, sec, false),
   // A typed answer counts if it is the same after tidying (case, accents, "the", 8 or eight), a near miss of a long-enough word,
   // or most of the answer (Everest for Mount Everest, but not Blue for Blue whale). The host can still overrule it.
+  N: ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"],
+  norm: x => String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]+/g, " ").trim().split(/\s+/).filter(Boolean).map(w => /^\d+$/.test(w) && DiveRules.N[+w] ? DiveRules.N[+w] : w).filter((w, i) => i || !["the", "a", "an"].includes(w)).join(" "),
+  dist(p, q) { const d = Array.from({length: p.length + 1}, (_, i) => [i, ...Array(q.length).fill(0)]); for (let j = 1; j <= q.length; j++) d[0][j] = j;
+    for (let i = 1; i <= p.length; i++) for (let j = 1; j <= q.length; j++) { d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (p[i - 1] === q[j - 1] ? 0 : 1)); if (i > 1 && j > 1 && p[i - 1] === q[j - 2] && p[i - 2] === q[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1); }
+    return d[p.length][q.length]; },
+  room: (p, q) => Math.min(p.length, q.length) >= 8 ? 2 : Math.min(p.length, q.length) >= 4 ? 1 : 0, // how many typos a word of this length may have
+  // A typed answer counts if it is the same after tidying (case, accents, "the", 8 or eight), a near miss of a long-enough word,
+  // or most of the answer (Everest for Mount Everest, but not Blue for Blue whale). The host can still overrule it.
   matches(typed, answer) {
-    const N = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
-    const norm = x => String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]+/g, " ").trim().split(/\s+/).filter(Boolean).map(w => /^\d+$/.test(w) && N[+w] ? N[+w] : w).filter((w, i) => i || !["the", "a", "an"].includes(w)).join(" ");
-    const dist = (p, q) => { const d = Array.from({length: p.length + 1}, (_, i) => [i, ...Array(q.length).fill(0)]); for (let j = 1; j <= q.length; j++) d[0][j] = j;
-      for (let i = 1; i <= p.length; i++) for (let j = 1; j <= q.length; j++) { d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (p[i - 1] === q[j - 1] ? 0 : 1)); if (i > 1 && j > 1 && p[i - 1] === q[j - 2] && p[i - 2] === q[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1); }
-      return d[p.length][q.length]; };
-    const t = norm(typed), a = norm(answer); if (!t || !a) return false; if (t === a) return true;
-    const room = Math.min(t.length, a.length) >= 8 ? 2 : Math.min(t.length, a.length) >= 4 ? 1 : 0;
-    if (dist(t, a) <= room) return true;
+    const R = DiveRules, t = R.norm(typed), a = R.norm(answer); if (!t || !a) return false; if (t === a) return true;
+    if (R.dist(t, a) <= R.room(t, a)) return true;
     const [short, long] = t.length < a.length ? [t, a] : [a, t];
     return short.length >= 4 && short.length * 2 > long.length && ` ${long} `.includes(` ${short} `);
+  },
+  // Autocorrect on lock-in: snap a near miss to the closest answer the game knows (every option in the bank, so it never gives an answer away).
+  correct(typed, words) {
+    const R = DiveRules, raw = String(typed || "").trim(), t = R.norm(raw); if (!t) return {text: raw, fixed: false};
+    let best = null, bd = Infinity;
+    for (const w of words) { const n = R.norm(w); if (n === t) return {text: w, fixed: false}; const d = R.dist(t, n); if (d <= R.room(t, n) && d < bd) { bd = d; best = w; } }
+    return best ? {text: best, fixed: true} : {text: raw, fixed: false};
   },
   riseBy: (kick, right) => right ? kick : -Math.round(kick / 2),
   winners: ps => { const top = ps.some(p => p.depth <= 0) ? ps.filter(p => p.depth <= 0) : ps.filter(p => p.depth === Math.min(...ps.map(x => x.depth))); const best = Math.max(...top.map(p => p.score)); return top.filter(p => p.score === best).map(p => p.id); }
@@ -4990,7 +4999,7 @@ const DiveRules = {
 window.SUB = (() => {
   const app = $("#app-sub");
   let curView = "", db = null, ref = null, connected = false, S, MC = [], GEN = [], used = new Set(), loaded = false, sampleApi = null, genBusy = false, lastPhase = null, undo = [];
-  const fresh = k => ({rev: k?.rev || 0, phase: "lobby", ps: k?.ps || [], rounds: k?.rounds || 8, sec: k?.sec || 20, fix: {}, pre: null, order: [], turn: 0, passUntil: 0, hold: false, round: 0, q: null, ans: {}, kick: {}, own: !!window.Phones, risk: [], picks: {}, res: null, endsAt: 0, k: "", win: [], timed: false});
+  const fresh = k => ({rev: k?.rev || 0, phase: "lobby", ps: k?.ps || [], rounds: k?.rounds || 8, sec: k?.sec || 20, fix: {}, pre: null, raw: {}, order: [], turn: 0, passUntil: 0, hold: false, round: 0, q: null, ans: {}, kick: {}, own: !!window.Phones, risk: [], picks: {}, res: null, endsAt: 0, k: "", win: [], timed: false});
   const sane = s => s && typeof s === "object" && Array.isArray(s.ps) && s.phase ? {...fresh(), ...(s = window.scrub(s)), ps: s.ps.filter(p => p?.id && typeof p.name === "string"), ...(["ask", "tank", "rise"].includes(s.phase) && !s.order?.length ? {phase: "lobby"} : {})} : null;
   S = sane(lsGet(LS_SUB)) || fresh();
   let bc = null; try { bc = new BroadcastChannel("party-sub"); } catch {}
@@ -5019,7 +5028,7 @@ window.SUB = (() => {
     return {q: r[0], o, a: o.indexOf(r[1])};
   }
   const startTurn = () => { S.k = S.phase + S.round + "-" + S.turn + "-" + uid(); Object.assign(S, DiveRules.turnClock(now(), S.sec, S.own)); S.timed = false; S.hold = false; };
-  const open = phase => { S.own = !!window.Phones; S.phase = phase; S.ans = {}; S.fix = {}; S.pre = null; S.picks = {}; S.kick = {}; S.res = null; S.order = DiveRules.order(need().map(p => p.id), S.round); S.turn = 0; startTurn(); };
+  const open = phase => { S.own = !!window.Phones; S.phase = phase; S.ans = {}; S.fix = {}; S.pre = null; S.raw = {}; S.picks = {}; S.kick = {}; S.res = null; S.order = DiveRules.order(need().map(p => p.id), S.round); S.turn = 0; startTurn(); };
   const need = () => S.phase === "tank" ? S.ps.filter(p => S.risk.includes(p.id) || !p.out) : S.ps;
   const got = () => need().filter(p => answered(p.id)).length;
   const correct = () => S.q.o[S.q.a], ok = id => S.fix?.[id] ?? DiveRules.matches(S.ans[id], correct());
@@ -5027,6 +5036,8 @@ window.SUB = (() => {
     for (const p of S.ps) { const r = right.includes(p.id); if (r) p.score += 100; p.streak = r ? p.streak + 1 : 0; if (p.out && p.streak >= 2) { p.out = false; p.air = 1; back.push(p.id); } }
     S.risk = S.ps.filter(p => !p.out && !right.includes(p.id)).map(p => p.id); S.res = {right, back}; }
   function scoreRise() { S.ps = JSON.parse(JSON.stringify(S.pre)); S.res = {moves: {}}; for (const p of S.ps) { const kick = S.kick[p.id] || 10, m = DiveRules.riseBy(kick, ok(p.id)); S.res.moves[p.id] = m; p.depth = Math.max(0, p.depth - m); } }
+  let DICT = null; const dict = () => DICT ||= [...new Set(pool().flatMap(r => r.slice(1)))]; // every option in the bank, so a correction never hints at the answer
+  const fixUp = (id, v) => { const c = DiveRules.correct(v, dict()); if (c.fixed) S.raw = {...S.raw, [id]: v}; return c.text; };
   const typed = v => String(v ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
   const answered = id => (S.phase === "tank" ? S.picks : S.ans)[id] != null;
   const nextTurn = timed => { if (!S.own && S.turn + 1 < S.order.length) { S.turn++; startTurn(); } else A.close(timed); };
@@ -5035,9 +5046,9 @@ window.SUB = (() => {
     addRows() { for (let i = 0; i < 5 && S.ps.length < MAX_DIVERS; i++) S.ps.push(blank()); },
     set(k, v) { S[k] = +v; },
     start() { const named = S.ps.filter(p => p.name.trim()); if (named.length < 2) return toast("Add at least two players."), false; S.ps = named.map(p => ({...p, name: p.name.trim()})); S.ps.forEach(p => Object.assign(p, {air: 3, out: false, score: 0, streak: 0, depth: 0})); S.round = 1; S.win = []; S.q = draw(); open("ask"); },
-    answer(c, kick) { const id = whoId(); if (S.phase === "tank") S.picks[id] = c; else { S.ans[id] = c; if (S.phase === "rise") S.kick[id] = kick; } nextTurn(false); },
+    answer(c, kick) { const id = whoId(); if (S.phase === "tank") S.picks[id] = c; else { S.ans[id] = fixUp(id, c); if (S.phase === "rise") S.kick[id] = kick; } nextTurn(false); },
     seen() { const c = DiveRules.turnSeen(S, now(), S.sec); if (!c) return false; Object.assign(S, c); },
-    answer2(id, v, kick) { if (S.phase === "tank") S.picks[id] = v; else { S.ans[id] = v; if (S.phase === "rise") S.kick[id] = kick; } if (need().every(p => answered(p.id))) A.close(false); },
+    answer2(id, v, kick) { if (S.phase === "tank") S.picks[id] = v; else { S.ans[id] = fixUp(id, v); if (S.phase === "rise") S.kick[id] = kick; } if (need().every(p => answered(p.id))) A.close(false); },
     tap(id, c, kick) { if (S.phase === "tank") S.picks[id] = c; else { S.ans[id] = c === "right" ? correct() : "(wrong)"; if (S.phase === "rise") S.kick[id] = kick; } if (need().every(p => answered(p.id))) A.close(false); },
     skip(timed) { if (!isOpen()) return false; nextTurn(timed); },
     pause() { if (!isOpen()) return false; S.hold = true; S.endsAt = 0; S.passUntil = 0; },
@@ -5087,11 +5098,12 @@ window.SUB = (() => {
     const p = P(id), w = (h, p) => ({t: "wait", h, p});
     if (S.phase === "lobby") return w("You're in", "Low Air starts soon. Keep this page open.");
     if (S.phase === "over") return w(S.win.includes(id) ? "You won" : "Game over", "Look at the TV.");
+    if (["asked", "risen"].includes(S.phase) && S.ans[id] != null) return {...w(ok(id) ? "Right" : "Not this time", "Look at the TV."), mine: S.ans[id]}; // their answer, after autocorrect
     if (!isOpen()) return w("Look at the TV", "The next question appears here.");
     if (S.hold) return w("Paused", "The host has paused the game.");
     if (!need().some(x => x.id === id)) return w("You're drifting", "Get two right in a row to come back.");
     const base = {k: S.k, done: answered(id), left: left()};
-    return S.phase === "tank" ? {...base, t: "tank", n: DiveRules.tanks(S.risk), risk: S.risk.includes(id)} : {...base, t: "ask", q: S.q.q, kick: S.phase === "rise", depth: p.depth};
+    return S.phase === "tank" ? {...base, t: "tank", n: DiveRules.tanks(S.risk), risk: S.risk.includes(id)} : {...base, t: "ask", q: S.q.q, kick: S.phase === "rise", depth: p.depth, mine: S.ans[id] ?? null};
   }
   const addSeat = name => { while (S.ps.length < 8) S.ps.push(blank()); let p = S.ps.find(x => !x.name.trim() && document.activeElement?.id !== "dn-" + x.id); if (!p) { if (S.ps.length >= MAX_DIVERS) return null; S.ps.push(p = blank()); } p.name = name; S.rev++; commit(); render(); return p.id; };
   async function sendAnswer(m) {
@@ -5129,7 +5141,7 @@ window.SUB = (() => {
   }
   const bar = () => `<div class="hbar"><div class="rd">Low Air<small>${S.phase === "lobby" ? "Setup" : /^ris/.test(S.phase) ? `To the surface${S.round ? `, ${S.round} of ${RISE_Q}` : ""}` : S.phase === "over" ? "Game over" : `Question ${S.round} of ${S.rounds}`}</small></div>${isOpen() ? `<div class="clock run"><span class="ledwin"><b class="led" id="subtime">${mmss(left())}</b></span><span class="st">${S.hold ? "Paused" : S.own ? "Answered" : passing() ? "Passing" : esc(who()?.name || "")}<br>${S.own ? got() : S.turn + 1} of ${S.own ? need().length : S.order.length}</span></div>` : ""}<span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn" data-s="undo" ${undo.length ? "" : "disabled"}>Undo</button>${S.phase !== "lobby" ? `<button class="tbtn danger" data-s="lobby">Setup</button>` : ""}<button class="tbtn danger" data-s="startOver" title="Clears scores and goes back to setup. Names stay.">Start over</button></div>`;
   const tapFor = () => { const l = S.own && isOpen() ? need().filter(p => !answered(p.id) && !Phones.has("sub", p.id)) : []; return l.length ? `<div class="tapfor"><p class="note">No phone connected. Ask them out loud and tap for them${S.phase === "rise" ? " (counts as a 10 metre kick)" : ""}:</p>${l.map(p => `<div><span>${esc(p.name)}</span><span>${(S.phase === "tank" ? Array.from({length: DiveRules.tanks(S.risk)}, (_, i) => [i, i + 1, "Tank " + (i + 1)]) : [["right", "Right", "Right answer"], ["wrong", "Wrong", "Wrong answer"]]).map(([v, t, l]) => `<button class="pick" data-s="tap" data-id="${esc(p.id)}" data-c="${v}" aria-label="${l} for ${esc(p.name)}">${t}</button>`).join("")}</span></div>`).join("")}</div>` : ""; };
-  const review = () => `<div class="review"><p class="note">What everyone typed. Tap one to switch it between right and wrong.</p>${S.ps.filter(p => p.name.trim() && (S.ans[p.id] != null || S.pre?.some(x => x.id === p.id && !x.out))).map(p => { const r = ok(p.id); return `<button class="pick ${r ? "yes" : "no"}" data-s="mark" data-id="${esc(p.id)}" aria-pressed="${r}"><b>${esc(p.name)}</b> ${esc(S.ans[p.id] || "no answer")} <span>${r ? "Right" : "Wrong"}</span></button>`; }).join("")}</div>`;
+  const review = () => `<div class="review"><p class="note">What everyone typed. Tap one to switch it between right and wrong.</p>${S.ps.filter(p => p.name.trim() && (S.ans[p.id] != null || S.pre?.some(x => x.id === p.id && !x.out))).map(p => { const r = ok(p.id); return `<button class="pick ${r ? "yes" : "no"}" data-s="mark" data-id="${esc(p.id)}" aria-pressed="${r}"><b>${esc(p.name)}</b> ${esc(S.ans[p.id] || "no answer")}${S.raw?.[p.id] ? ` <small>typed "${esc(S.raw[p.id])}"</small>` : ""} <span>${r ? "Right" : "Wrong"}</span></button>`; }).join("")}</div>`;
   const table = () => `<table class="ptable"><thead><tr><th>Diver</th><th class="n">${/^ris|over/.test(S.phase) ? "Depth" : "Air"}</th><th class="n">Score</th><th></th></tr></thead><tbody>${S.ps.map(p => `<tr><td>${esc(p.name)}${isOpen() && (S.phase === "tank" ? S.picks : S.ans)[p.id] != null ? ` <span class="badge s">In</span>` : ""}</td><td class="n">${/^ris|over/.test(S.phase) ? p.depth + " m" : p.out ? "Drifting" : p.air}</td><td class="n">${p.score}</td><td class="n"><button class="pick" data-s="remove" data-id="${esc(p.id)}">Remove</button></td></tr>`).join("")}</tbody></table>`;
   function host() {
     const names = ids => ids.map(id => esc(P(id)?.name || "")).join(", ") || "nobody"; let m;
@@ -5197,7 +5209,7 @@ window.SUB = (() => {
       const out = await sampleApi.json(`Write 25 new multiple-choice party trivia questions: one short sentence each, easy to medium, one clearly correct answer and three clearly wrong ones, each option under 24 characters. Mix pop culture, science, geography, food, sport and history. Avoid facts that change over time. Do not repeat these:\n${pool().slice(-200).map(r => r[0]).join("\n")}\nReply with only a JSON array of [question, correct, wrong, wrong, wrong].`, {modelTier: "default"});
       const have = new Set(pool().map(r => normKey(r[0]))); let n = 0;
       for (const r of Array.isArray(out) ? out : []) if (Array.isArray(r) && r.length === 5 && r.every(x => typeof x === "string" && x.trim()) && new Set(r.slice(1).map(normKey)).size === 4 && !have.has(normKey(r[0]))) { GEN.push(r.map((x, i) => x.trim().slice(0, i ? 40 : 160))); have.add(normKey(r[0])); n++; }
-      lsSet("sub-gen", GEN); toast(n ? `Claude added ${n} questions.` : "Nothing usable came back. Try again.");
+      lsSet("sub-gen", GEN); DICT = null; toast(n ? `Claude added ${n} questions.` : "Nothing usable came back. Try again.");
     } catch (e) { toast(e?.code === "rate_limited" ? "Claude is busy. Try again in a minute." : "Claude couldn't write questions just now."); }
     genBusy = false; render();
   }
@@ -5225,7 +5237,7 @@ window.SUB = (() => {
     else if (now() > S.endsAt + GRACE) act("skip", true); // a moment's grace for an answer still on its way
   }, 200);
   return {
-    show(v) { curView = v; lastPhase = null; if (v === "host" && !loaded) { (lsGet("sub-used") || []).forEach(x => used.add(x)); GEN = lsGet("sub-gen") || []; fetch("mc.json").then(r => r.json()).then(r => { MC = r; loaded = true; render(); }).catch(() => toast("Couldn't load the questions.")); } render(); if (!connected) { connected = true; connect(v); } },
+    show(v) { curView = v; lastPhase = null; if (v === "host" && !loaded) { (lsGet("sub-used") || []).forEach(x => used.add(x)); GEN = lsGet("sub-gen") || []; fetch("mc.json").then(r => r.json()).then(r => { MC = r; DICT = null; loaded = true; render(); }).catch(() => toast("Couldn't load the questions.")); } render(); if (!connected) { connected = true; connect(v); } },
     hide() { if (curView === "host" && isOpen()) act("pause"); curView = ""; app.innerHTML = ""; FX.stopConfetti(); },
     seats: () => S.ps.filter(p => p.name.trim()).map(p => ({id: p.id, name: p.name})), lobby: () => S.phase === "lobby", addSeat, card, input,
     render, act, clock: () => isOpen() && S.endsAt && !passing() ? {key: S.k, left: left()} : null, timedOut: () => false, resume: () => !["lobby", "over"].includes(S.phase), get S() { return S; }
