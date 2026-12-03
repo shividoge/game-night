@@ -2631,7 +2631,7 @@ function label(fn, args) {
     case "restartRound": return "Restart round";
     case "declareWinner": return "Winner · " + who(args[0]);
     case "rename": return "Rename";
-    default: return ({startGame: "Start game", beginRound: "Start round", toVote: "Open vote", reveal: "Reveal", nextRound: "Next round", beginFinal: "Start head-to-head", newGame: "New game", backToLobby: "Back to setup", skipVote: "Skip the vote", revealNext: "Reveal next link", teamEnd: "End the game", setTeam: "Switch team", setMode: "Change game mode",  swapFirst: "Swap who goes first", toFinalIntro: "Skip to head-to-head", reopenVote: "Back to the vote", reopenRound: "Reopen round", shufflePlayers: "Shuffle seats", delPlayer: "Remove contestant", movePlayer: "Move contestant"})[fn] || fn;
+    default: return ({startGame: "Start game", beginRound: "Start round", toVote: "Open vote", reveal: "Reveal", nextRound: "Next round", beginFinal: "Start head-to-head", newGame: "New game", backToLobby: "Back to setup", startOver: "Start over", skipVote: "Skip the vote", revealNext: "Reveal next link", teamEnd: "End the game", setTeam: "Switch team", setMode: "Change game mode",  swapFirst: "Swap who goes first", toFinalIntro: "Skip to head-to-head", reopenVote: "Back to the vote", reopenRound: "Reopen round", shufflePlayers: "Shuffle seats", delPlayer: "Remove contestant", movePlayer: "Move contestant"})[fn] || fn;
   }
 }
 function act(fn, ...args) {
@@ -2819,6 +2819,7 @@ const A = {
   },
   newGame(keepPlayers) { const k = freshState(S); if (!keepPlayers) { k.players = []; k.series = {games: 0, p: {}}; } k.rev = S.rev; S = k; },
   resetSeries() { S.series = {games: 0, p: {}}; },
+  startOver() { const k = freshState(S); k.series = {games: 0, p: {}}; k.rev = S.rev; S = k; }, // names stay, everything else is cleared
   backToLobby() { const k = freshState(S); k.rev = S.rev; S = k; },
   shufflePlayers() { const named = S.players.filter(p => p.name.trim()).sort(() => Math.random() - .5); S.players = named.concat(S.players.filter(p => !p.name.trim())); },
   delPlayer(id) { S.players = S.players.filter(p => p.id !== id); },
@@ -2954,6 +2955,7 @@ function hostBar() {
     <button class="tbtn fix" data-act="fix">Fix</button>
     ${inRound ? `<button class="tbtn danger" data-confirm="endRound">End round</button>` : ""}
     <button class="tbtn danger" data-confirm="toLobby">Setup</button>
+    <button class="tbtn danger" data-confirm="startOver" title="Clears scores and goes back to setup. Names stay.">Start over</button>
   </div>${guide()}`;
 }
 function playerTable(r, highlightTurn) {
@@ -3134,7 +3136,7 @@ function hostLobby() {
   const nA = S.players.filter(p => p.name.trim() && p.team === "a").length, nB = S.players.filter(p => p.name.trim() && p.team === "b").length;
   const ready = tm ? nA >= 1 && nB >= 1 : named >= 2;
   const unused = unusedCount();
-  return `<div class="hbar"><div class="rd">Loosest Link<small>Setup</small></div><span class="sp"></span><button class="tbtn" data-go="home">All games</button>${syncChip()}<a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn" data-act="undo" ${undo.length ? "" : "disabled"}>Undo${undo.length ? `<small>${esc(undo[undo.length - 1].l)}</small>` : ""}</button></div>
+  return `<div class="hbar"><div class="rd">Loosest Link<small>Setup</small></div><span class="sp"></span><button class="tbtn" data-go="home">All games</button>${syncChip()}<a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn" data-act="undo" ${undo.length ? "" : "disabled"}>Undo${undo.length ? `<small>${esc(undo[undo.length - 1].l)}</small>` : ""}</button><button class="tbtn danger" data-confirm="startOver" title="Clears scores and goes back to setup. Names stay.">Start over</button></div>
   ${guide()}<div class="hgrid">
     <div class="panel">
       <h3>Contestants <small>${tm ? `${esc(teamName("a"))} ${nA} · ${esc(teamName("b"))} ${nB}` : named + " ready"} · seating order sets who answers first</small></h3>
@@ -3210,6 +3212,7 @@ app.addEventListener("click", e => {
     if (d.confirm === "restartRound") return act("restartRound");
     if (d.confirm === "toFinalIntro") { fixOpen = false; return act("toFinalIntro"); }
     if (d.confirm === "resetSeries") return act("resetSeries");
+    if (d.confirm === "startOver") { fixOpen = false; return act("startOver"); }
     if (d.confirm === "skipVote") return act("skipVote");
     if (d.confirm === "teamEnd") { fixOpen = false; return act("teamEnd"); }
     return;
@@ -4055,7 +4058,7 @@ function label(fn, args) {
     case "lClock": return S.L?.clock?.running ? "Pause clock" : "Start clock";
     case "joinTeam": return args[0] + " → " + tName(args[1]);
     case "moveMember": return "Move " + args[0];
-    default: return ({startLinks: "Start Missing Links", startHive: "Start Hive Mind", nextLadder: "Next ladder", nextBoard: "Next board", stealFail: "Steal failed", faceMiss: "Face-off miss", finish: "End game", toLobby: "Back to setup", extraRound: "Tie-breaker", adjBank: "Bank change", adjStrikes: "Strikes change", setPlaying: "Playing team change", skipPuzzle: "Skip puzzle"})[fn] || fn;
+    default: return ({startLinks: "Start Missing Links", startHive: "Start Hive Mind", nextLadder: "Next ladder", nextBoard: "Next board", stealFail: "Steal failed", faceMiss: "Face-off miss", finish: "End game", toLobby: "Back to setup", startOver: "Start over", extraRound: "Tie-breaker", adjBank: "Bank change", adjStrikes: "Strikes change", setPlaying: "Playing team change", skipPuzzle: "Skip puzzle"})[fn] || fn;
   }
 }
 function act(fn, ...args) {
@@ -4154,6 +4157,7 @@ const A = {
     team(t).members = [...membersOf(t), name].join(", ");
   },
   moveMember(name, from) { A.joinTeam(name, other(from)); },
+  startOver() { const k = freshState(S); k.match = {A: 0, B: 0, games: []}; k.rev = S.rev; S = k; }, // team names stay, scores and the match are cleared
   resetMatch() { S.match = {A: 0, B: 0, games: []}; },
   extraRound() { if (S.phase !== "over") return; S.phase = S.game; S.winner = null; S.flash = null; if (S.game === "links") { S.L.round++; if (lTotal() && S.L.round > lTotal()) S.L.extra = S.L.round - +S.settings.linkRounds; S.L.control = S.teams[0].score <= S.teams[1].score ? "A" : "B"; newLadder(); } else { S.H.round++; S.H.extra = true; newBoard(); } },
   playAgain() { if (S.game === "hive") A.startHive(); else A.startLinks(); },
@@ -4199,7 +4203,7 @@ function hostBar() {
     ${S.phase === "hive" ? `<div class="stat"><small>Bank</small><b class="num">${S.H.bank}</b></div>` : ""}
     <span class="sp"></span><button class="tbtn" data-go="home">All games</button>${syncChip()}<a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a>
     <button class="tbtn" data-act="undo" ${last ? "" : "disabled"}>Undo${last ? `<small>${esc(last.l)}</small>` : ""}</button>
-    ${S.phase !== "lobby" ? `<button class="tbtn fix" data-act="fix">Fix</button><button class="tbtn danger" data-confirm="toLobby">Setup</button>` : ""}
+    ${S.phase !== "lobby" ? `<button class="tbtn fix" data-act="fix">Fix</button><button class="tbtn danger" data-confirm="toLobby">Setup</button>` : ""}<button class="tbtn danger" data-confirm="startOver" title="Clears scores and goes back to setup. Names stay.">Start over</button>
   </div>${guide()}`;
 }
 function hostLobby() {
@@ -4800,7 +4804,7 @@ window.Phones = (() => {
   function push(x, force) {
     const c = card(x), left = c.left, s = JSON.stringify({...c, left: 0}), l = last[x.pid];
     if (!force && l && l.s === s && now() - l.at < 8000) return;
-    last[x.pid] = {s, at: now()}; link?.send(x.pid, {...c, name: x.name, left});
+    last[x.pid] = {s, at: now()}; link?.send(x.pid, {...c, name: x.name, left, g: gid() || ""});
   }
   function onMsg(pid, m) {
     if (!m || typeof m !== "object") return; let x = r(pid);
@@ -4867,7 +4871,7 @@ window.Phones = (() => {
 window.Play = (() => {
   const app = $("#app-hub"); let link, c = null, until = 0, live = 0, at = 0, sent = null, sel = null, kick = null, key = "", j, err = "", typed = "", wl = null;
   const send = m => link?.send(m);
-  const act = m => { sent = {...m, a: "act", k: c.k, at: now()}; send(sent); if (c.t !== "mo") draw(); }; // a controller screen keeps its own feedback
+  const act = m => { sent = {...m, a: "act", k: c.k, at: now()}; send(sent); draw(); };
   let offset = 0, bestRtt = 1e9;
   function onMsg(m) {
     if (Array.isArray(m?.sync)) { const [t, h] = m.sync.map(Number), rtt = now() - t; if (rtt >= 0 && rtt < bestRtt) { bestRtt = rtt; offset = h - (t + rtt / 2); } return; } // keep the fastest round trip
@@ -4886,28 +4890,32 @@ window.Play = (() => {
     if (!c) b = `<div class="panel"><h2>${live ? "Waiting for the host" : "Connecting"}</h2><p class="note">${live ? "The host needs Game Night open on their laptop." : "This takes a few seconds. If it stays here, try mobile data instead of Wi-Fi."}</p></div>`;
     else if (t === "join") b = `<form class="panel" id="joinform"><h2>What's your name?</h2><label class="note" for="jname">Use the name the host knows you by.</label><input class="fld" id="jname" maxlength="14" autocomplete="off" autocapitalize="words" enterkeyhint="go" value="${esc(typed || lsGet("gn-me-" + j.room)?.name || "")}" ${err ? `aria-describedby="jerr" aria-invalid="true"` : ""}>${err ? `<p class="note lit-red" id="jerr" role="alert">${esc(err)}</p>` : ""}<button class="big-cta">Join</button></form>`;
     else if (t === "team") b = `<div class="panel"><h2>Pick your team</h2><p class="note">${c.cur ? "Tap the other team to switch. The host can move you too." : "Tap the team you're on."}</p><div class="vlist">${list(c.opts).map(([id, n]) => `<button class="vbtn ${id === c.cur ? "on" : ""}" data-opt="${esc(id)}" aria-pressed="${id === c.cur}">${esc(n)}${id === c.cur ? "<small>You're on this team</small>" : ""}</button>`).join("")}</div></div>`;
-    else if (t === "mo") b = Pad.html(c);
+    else if (t === "num") b = `<h2 class="phq">${esc(c.q)}</h2><form class="typeans" id="ansform"><input class="fld ansin" id="ansin" inputmode="decimal" autocomplete="off" aria-label="Your guess" placeholder="Your guess${c.unit ? ` (${esc(c.unit)})` : ""}"><button class="big-cta">Lock in</button></form>`;
+    else if (t === "text") b = `<h2>${esc(c.h)}</h2><p class="note">${esc(c.p || "")}</p><form class="typeans" id="ansform"><textarea class="fld ansin" id="ansin" rows="3" maxlength="${Math.min(200, +c.max || 80)}" aria-label="Your answer"></textarea><button class="big-cta">Send it</button></form>`;
+    else if (t === "choose") b = `<h2>${esc(c.h)}</h2><div class="vlist">${list(c.opts).map(([i, x]) => `<button class="vbtn" data-opt="${esc(i)}">${esc(x)}</button>`).join("")}</div>`;
     else if (t === "pick") b = `<div class="panel"><h2>Which one is you?</h2><p class="note">Tap your own name.</p>${opts(list(c.opts))}</div>`;
-    else if (sent && t !== "mo") b = `<div class="panel"><h2>Sending</h2><p class="note">Hold on a second.</p></div>`;
+    else if (sent) b = `<div class="panel"><h2>Sending</h2><p class="note">Hold on a second.</p></div>`;
     else if (c.done) b = `<div class="panel"><h2>${t === "vote" ? "Vote cast" : "Locked in"}</h2><p class="note">${t === "vote" ? "Only the host can see who you picked." : "Look at the TV."}</p></div>`;
     else if (t === "vote") { const who = list(c.opts).find(o => o[0] === sel); b = who ? `<div class="panel"><h2>Vote ${esc(who[1])} out?</h2><button class="big-cta" data-ok>Cast my vote</button>${back}</div>` : `<div class="panel"><h2>Who should leave ${c.team ? "your team" : "the line"}?</h2>${opts(list(c.opts), "out")}</div>`; }
     else if (t === "ask" && c.kick && kick == null) b = `<div class="panel"><h2>How hard do you kick?</h2><p class="note">You're ${+c.depth || 0} metres down. Right: you rise that far. Wrong: you sink half of it.</p><div class="vlist">${[10, 20, 30].map(n => `<button class="vbtn" data-kick="${n}">${n} metres</button>`).join("")}</div></div>`;
-    else if (t === "ask") b = `<h2 class="phq">${esc(c.q)}</h2><div class="vlist">${list(c.o).map((o, i) => `<button class="vbtn opt" data-c="${i}"><i>${"ABCD"[i]}</i>${esc(o)}</button>`).join("")}</div>`;
+    else if (t === "ask") b = `<h2 class="phq">${esc(c.q)}</h2><form class="typeans" id="ansform"><input class="fld ansin" id="ansin" maxlength="40" autocomplete="off" autocorrect="off" enterkeyhint="done" aria-label="Your answer" placeholder="Type your answer"><button class="big-cta">Lock in</button></form>`;
     else if (t === "tank") b = `<div class="panel"><h2>${c.risk ? "Grab a tank" : "Puncture a tank"}</h2><p class="note">${c.risk ? "You're safe if nobody else grabs yours and it isn't punctured." : "You got it right. Pick one to puncture."}</p><div class="tankpick">${Array.from({length: Math.min(6, +c.n || 0)}, (_, i) => `<button class="vbtn" data-c="${i}">${i + 1}</button>`).join("")}</div></div>`;
     else b = `<div class="panel"><h2>${esc(c.h)}</h2><p class="note">${esc(c.p)}</p></div>`;
+    app.dataset.g = /^\w{1,8}$/.test(c?.g || "") ? c.g : ""; // the phone takes the colour of the game being played
     app.innerHTML = `<div class="booth"><div class="bhead"><b>${esc(c?.name || "Game Night")}</b><span class="num" id="ptime">${until && !c.done ? mmss(until - now()) : ""}</span></div><p class="note" id="pconn" role="status">${conn()}</p>${b}</div>`;
-    if (t === "mo" && !sent) Pad.mount(c, app, v => act({v}), () => offset);
+    if (["ask", "num", "text"].includes(t) && !sent && !c.done) $("#ansin")?.focus();
     if (t !== "join") { const h = app.querySelector("h2"); if (h) { h.tabIndex = -1; } }
   }
   const conn = () => !live ? "Reconnecting. Keep this page open." : c && now() - at > 22000 ? "Can't reach the host right now. Still trying." : "";
   async function wake() { try { if (!wl) { wl = await navigator.wakeLock?.request("screen"); wl?.addEventListener("release", () => wl = null); } } catch {} }
-  app.addEventListener("submit", e => { if (e.target.id !== "joinform") return; e.preventDefault(); typed = cleanName($("#jname").value); err = nameKey(typed) ? "" : "Type your name."; if (err) return draw(); e.target.querySelector("button").textContent = "Joining"; send({a: "join", name: typed}); });
+  app.addEventListener("submit", e => { if (e.target.id === "ansform") { e.preventDefault(); const v = $("#ansin").value.trim().slice(0, 200); if (v) act({text: v, kick: kick || 0}); return; } if (e.target.id !== "joinform") return; e.preventDefault(); typed = cleanName($("#jname").value); err = nameKey(typed) ? "" : "Type your name."; if (err) return draw(); e.target.querySelector("button").textContent = "Joining"; send({a: "join", name: typed}); });
   app.addEventListener("click", e => {
     if (!j) return; wake(); const b = e.target.closest("button"), d = b?.dataset; if (!b || !c) return;
     if ("back" in d) { sel = null; return draw(); }
     if ("ok" in d) return act({v: sel});
     if (d.opt && c.t === "pick") return send({a: "seat", id: d.opt});
     if (d.opt && c.t === "team") return send({a: "team", id: d.opt});
+    if (d.opt && c.t === "choose") return act({pick: +d.opt});
     if (d.opt && c.t === "vote") { sel = d.opt; return draw(); }
     if (d.kick) { kick = +d.kick; return draw(); }
     if (d.c) return act({c: +d.c, kick: kick || 0});
@@ -4944,90 +4952,6 @@ window.Play = (() => {
   }
   return {start, enter};
 })();
-/* ================= phone as a controller: reads the motion sensors and turns a swing into one small message ================= */
-// Samples are degrees per second around the phone's x (b), y (g) and z (a) axes.
-const Swing = {
-  MIN: 300,
-  detect(samples) {
-    let best = null, peak = 0;
-    for (const s of samples) { const m = Math.max(Math.abs(s.b), Math.abs(s.g)); if (m > peak) { peak = m; best = s; } }
-    if (!best || peak < Swing.MIN) return null;
-    const dir = Math.abs(best.g) >= Math.abs(best.b) ? (best.g > 0 ? "right" : "left") : (best.b > 0 ? "up" : "down");
-    return {dir, power: Math.min(1, Math.round(peak / 800 * 100) / 100), t: best.t};
-  }
-};
-const Pad = (() => {
-  let on = false, got = false, buf = [], ori = null, base = null, onSwing = null, last = 0, rise = null, loop = 0;
-  const askFirst = () => typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function"; // iPhone asks once, from a tap
-  function listen() {
-    if (on) return; on = true;
-    addEventListener("devicemotion", e => { const r = e.rotationRate; if (!r || (r.alpha == null && r.beta == null)) return; got = true;
-      const s = {t: performance.now(), a: r.alpha || 0, b: r.beta || 0, g: r.gamma || 0}; buf.push(s); while (buf.length && s.t - buf[0].t > 900) buf.shift();
-      // fire the moment the swing has peaked, not after a fixed wait
-      const m = Math.max(Math.abs(s.b), Math.abs(s.g)); if (s.t - last < 450) return;
-      if (m > Swing.MIN && (!rise || m > rise.m)) rise = {m, t: s.t};
-      else if (rise && (m < rise.m * .6 || s.t - rise.t > 50)) { const sw = Swing.detect(buf.filter(x => x.t > rise.t - 250)); rise = null; if (sw) { last = s.t; onSwing?.(sw); } } });
-    addEventListener("deviceorientation", e => { if (e.beta != null) ori = {b: e.beta, g: e.gamma}; });
-  }
-  async function enable() {
-    try { if (askFirst()) { if (await DeviceMotionEvent.requestPermission() !== "granted") return false; try { await DeviceOrientationEvent.requestPermission?.(); } catch {} } listen(); return true; } catch { return false; }
-  }
-  if (!askFirst()) listen();
-  const ARROW = {left: "←", right: "→", up: "↑"}, needBtn = () => askFirst() && !got;
-  const motionBtn = () => needBtn() ? `<button class="big-cta" data-pad="motion">Turn on motion</button><p class="note">So your swings count. Or use the buttons below.</p>` : "";
-  function html(c) {
-    const ev = c.ev;
-    if (ev === "practice") return `<div class="panel"><h2>Practice your swing</h2><p class="note">The host is picking an event. Hold your phone firmly and swing to test it.</p>${motionBtn()}<div class="padout" id="padout" aria-live="polite">${got ? "Swing!" : "Waiting for motion"}</div></div>`;
-    if (ev === "bowl") return `<div class="panel"><h2>Frame ${c.frame} of ${c.of} · ball ${c.roll}</h2><label class="note" for="aim">Aim</label><input type="range" id="aim" class="aim" min="-80" max="80" value="0"><div class="pins">${MotionRules.PINS.map((p, i) => `<i class="${c.standing.includes(i) ? "up" : ""}" style="--x:${p[0]};--y:${p[1]}"></i>`).join("")}</div>${motionBtn()}
-      ${got || askFirst() ? `<button class="grip" data-pad="grip">Hold here, swing your arm forward, let go</button>` : ""}<details class="adv" ${got || askFirst() ? "" : "open"}><summary>Use buttons instead</summary><label class="note" for="pw">Power</label><input type="range" id="pw" min="10" max="100" value="65"><label class="note" for="sp">Curl</label><input type="range" id="sp" min="-100" max="100" value="0"><button class="ghost-cta" data-pad="roll">Roll it</button></details></div>`;
-    if (ev === "arch") return `<div class="panel"><h2>Arrow ${c.n} of ${c.of}</h2><p class="note">Wind ${c.wind > 0 ? "→" : c.wind < 0 ? "←" : ""} ${Math.abs(Math.round(c.wind * 20))}. ${got ? "Tilt to aim. Hold to draw, let go to shoot." : "Drag on the target to aim. Hold to draw, let go to shoot."}</p>${motionBtn()}<canvas class="tgt" id="tgt" width="600" height="600" aria-label="Target: hold to draw, let go to shoot"></canvas></div>`;
-    if (ev === "duel") return c.st === "done" ? `<div class="panel"><h2>Swung</h2><p class="note">Look at the TV.</p></div>`
-      : `<div class="panel duel"><h2>${c.st === "cue" ? `<span class="cue">${ARROW[c.cue]}</span> Swing!` : "Wait for the arrow"}</h2><p class="note">${c.st === "cue" ? "Swing that way now." : "Hold the phone like a sword. Swinging early loses the point."}</p>${motionBtn()}<div class="arrows">${["left", "up", "right"].map(d => `<button class="vbtn" data-pad="dir" data-d="${d}" aria-label="Swing ${d}">${ARROW[d]}</button>`).join("")}</div></div>`;
-    if (ev === "pong") return `<div class="panel"><h2>${c.role === "serve" ? "Your serve" : c.role === "hit" ? "Swing when it reaches you" : "Their shot"}</h2><p class="note">You ${c.me} · them ${c.them}. ${c.role === "wait" ? "Get ready." : "Watch the ball on the TV."}</p>${motionBtn()}<div class="bat"><button class="vbtn" data-pad="bat" data-k="back" ${c.role === "wait" ? "disabled" : ""}>Backhand</button><button class="vbtn" data-pad="bat" data-k="fore" ${c.role === "wait" ? "disabled" : ""}>Forehand</button></div></div>`;
-    return `<div class="panel"><h2>Look at the TV</h2></div>`;
-  }
-  // Wire up one screen. `send(v)` delivers the result; it is called at most once per screen.
-  function mount(c, root, send, offset) {
-    onSwing = null; cancelAnimationFrame(loop); let done = false; const once = v => { if (done) return; done = true; onSwing = null; navigator.vibrate?.(30); const p = root.querySelector(".panel"); if (p) { p.classList.add("hitflash"); const h = p.querySelector("h2"); if (h && (c.ev === "pong" || c.ev === "duel")) h.textContent = "Swung"; } send(v); };
-    root.querySelector('[data-pad="motion"]')?.addEventListener("click", async () => { if (await enable()) { root.querySelector('[data-pad="motion"]')?.nextElementSibling?.remove(); root.querySelector('[data-pad="motion"]')?.remove(); } });
-    const host = t => Date.now() - (performance.now() - t) + offset();
-    if (c.ev === "practice") onSwing = s => { const o = root.querySelector("#padout"); if (o) o.textContent = `${ARROW[s.dir] || "↓"} ${Math.round(s.power * 100)}%`; };
-    if (c.ev === "bowl") {
-      const g = root.querySelector('[data-pad="grip"]') || document.createElement("i"), aim = () => +root.querySelector("#aim").value / 100; let from = 0;
-      g.addEventListener("pointerdown", e => { from = performance.now(); g.setPointerCapture?.(e.pointerId); g.classList.add("on"); });
-      g.addEventListener("pointerup", () => { g.classList.remove("on"); const s = buf.filter(x => x.t >= from), end = buf.filter(x => x.t > performance.now() - 160);
-        if (!s.length) return void (g.textContent = "No swing felt. Try again, or use the buttons below.");
-        const peak = Math.max(...s.map(x => Math.abs(x.b))), spin = end.reduce((a, x) => a + x.g, 0) / Math.max(1, end.length);
-        once({x: aim(), speed: Math.min(1, Math.max(.1, peak / 700)), spin: Math.max(-1, Math.min(1, spin / 500))}); });
-      root.querySelector('[data-pad="roll"]').addEventListener("click", () => once({x: aim(), speed: +root.querySelector("#pw").value / 100, spin: +root.querySelector("#sp").value / 100}));
-    }
-    if (c.ev === "arch") {
-      const cv = root.querySelector("#tgt"), x = cv.getContext("2d"); let drawFrom = 0, aimX = (Math.random() - .5) * .9, aimY = (Math.random() - .5) * .9, fx = null, fy = null; base = ori;
-      const pos = () => { const t = performance.now() / 1000, hold = drawFrom ? (performance.now() - drawFrom) / 1000 : 0, sway = .05 + Math.max(0, hold - 2.5) * .08;
-        let px = aimX, py = aimY; if (fx != null && !got) { px = fx; py = fy; } else if (ori && base) { px += (ori.g - base.g) / 30; py += (ori.b - base.b) / 30; }
-        return [px + Math.sin(t * 1.7) * sway, py + Math.cos(t * 1.3) * sway, Math.min(1, hold / 1.5)]; };
-      const frame = () => { const [px, py, pw] = pos(), r = 280; x.clearRect(0, 0, 600, 600);
-        for (let i = 10; i >= 1; i--) { x.fillStyle = ["#f4f4f2", "#f4f4f2", "#2a2a2e", "#2a2a2e", "#2b62f0", "#2b62f0", "#ee5d61", "#ee5d61", "#e0b454", "#e0b454"][10 - i]; x.beginPath(); x.arc(300, 300, r * i / 10, 0, 7); x.fill(); }
-        x.strokeStyle = "#86a8ff"; x.lineWidth = 6; x.beginPath(); x.arc(300 + px * r, 300 + py * r, 26, 0, 7); x.stroke(); if (pw) { x.lineWidth = 10; x.beginPath(); x.arc(300 + px * r, 300 + py * r, 40, -Math.PI / 2, -Math.PI / 2 + pw * Math.PI * 2); x.stroke(); }
-        if (!done) loop = requestAnimationFrame(frame); };
-      const at = e => { const b = cv.getBoundingClientRect(); fx = ((e.clientX - b.left) / b.width - .5) * 2 / .93; fy = ((e.clientY - b.top) / b.height - .5) * 2 / .93; };
-      cv.addEventListener("pointerdown", e => { cv.setPointerCapture?.(e.pointerId); drawFrom = performance.now(); base = ori; if (!got) at(e); });
-      cv.addEventListener("pointermove", e => { if (drawFrom && !got) at(e); });
-      cv.addEventListener("pointerup", () => { if (!drawFrom) return; const [px, py, pw] = pos(); once({x: +px.toFixed(3), y: +py.toFixed(3), power: +pw.toFixed(2)}); });
-      frame();
-    }
-    if (c.ev === "duel" && c.st !== "done") {
-      const seen = performance.now(), go = (dir, t) => c.st === "cue" ? once({dir, rt: Math.max(0, Math.round(t - seen))}) : once({foul: true});
-      onSwing = s => { if (c.st === "ready" && s.power < .6) return; go(s.dir === "down" ? "up" : s.dir, s.t); };
-      root.querySelectorAll('[data-pad="dir"]').forEach(b => b.addEventListener("click", () => go(b.dataset.d, performance.now())));
-    }
-    if (c.ev === "pong" && c.role !== "wait") {
-      onSwing = s => once({t: Math.round(host(s.t)), kind: s.dir === "left" ? "back" : "fore"});
-      root.querySelectorAll('[data-pad="bat"]').forEach(b => b.addEventListener("pointerdown", () => once({t: Math.round(host(performance.now())), kind: b.dataset.k})));
-    }
-  }
-  return {html, mount, enable, get got() { return got; }};
-})();
 /* ================= Low Air: divers answer in turn on one passed phone; wrong answers cost air ================= */
 const LS_SUB = "sub-state-v1", SUB_ROUNDS = [5, 8, 12], RISE_Q = 5, MAX_DIVERS = 20, PASS = 3000, GRACE = 1500;
 // Rules, kept free of the page so they can be tested on their own.
@@ -5046,13 +4970,27 @@ const DiveRules = {
   turnClock: (t, sec, own) => ({passUntil: own ? 0 : t + PASS, endsAt: t + (own ? 0 : PASS) + sec * 1000}),
   // The phone has just shown this turn: the pass starts now, so a slow connection never eats answer time.
   turnSeen: (c, t, sec) => t > c.endsAt ? null : DiveRules.turnClock(t, sec, false),
+  // A typed answer counts if it is the same after tidying (case, accents, "the", 8 or eight), a near miss of a long-enough word,
+  // or most of the answer (Everest for Mount Everest, but not Blue for Blue whale). The host can still overrule it.
+  matches(typed, answer) {
+    const N = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
+    const norm = x => String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]+/g, " ").trim().split(/\s+/).filter(Boolean).map(w => /^\d+$/.test(w) && N[+w] ? N[+w] : w).filter((w, i) => i || !["the", "a", "an"].includes(w)).join(" ");
+    const dist = (p, q) => { const d = Array.from({length: p.length + 1}, (_, i) => [i, ...Array(q.length).fill(0)]); for (let j = 1; j <= q.length; j++) d[0][j] = j;
+      for (let i = 1; i <= p.length; i++) for (let j = 1; j <= q.length; j++) { d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (p[i - 1] === q[j - 1] ? 0 : 1)); if (i > 1 && j > 1 && p[i - 1] === q[j - 2] && p[i - 2] === q[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1); }
+      return d[p.length][q.length]; };
+    const t = norm(typed), a = norm(answer); if (!t || !a) return false; if (t === a) return true;
+    const room = Math.min(t.length, a.length) >= 8 ? 2 : Math.min(t.length, a.length) >= 4 ? 1 : 0;
+    if (dist(t, a) <= room) return true;
+    const [short, long] = t.length < a.length ? [t, a] : [a, t];
+    return short.length >= 4 && short.length * 2 > long.length && ` ${long} `.includes(` ${short} `);
+  },
   riseBy: (kick, right) => right ? kick : -Math.round(kick / 2),
   winners: ps => { const top = ps.some(p => p.depth <= 0) ? ps.filter(p => p.depth <= 0) : ps.filter(p => p.depth === Math.min(...ps.map(x => x.depth))); const best = Math.max(...top.map(p => p.score)); return top.filter(p => p.score === best).map(p => p.id); }
 };
 window.SUB = (() => {
   const app = $("#app-sub");
   let curView = "", db = null, ref = null, connected = false, S, MC = [], GEN = [], used = new Set(), loaded = false, sampleApi = null, genBusy = false, lastPhase = null, undo = [];
-  const fresh = k => ({rev: k?.rev || 0, phase: "lobby", ps: k?.ps || [], rounds: k?.rounds || 8, sec: k?.sec || 15, order: [], turn: 0, passUntil: 0, hold: false, round: 0, q: null, ans: {}, kick: {}, own: !!window.Phones, risk: [], picks: {}, res: null, endsAt: 0, k: "", win: [], timed: false});
+  const fresh = k => ({rev: k?.rev || 0, phase: "lobby", ps: k?.ps || [], rounds: k?.rounds || 8, sec: k?.sec || 20, fix: {}, pre: null, order: [], turn: 0, passUntil: 0, hold: false, round: 0, q: null, ans: {}, kick: {}, own: !!window.Phones, risk: [], picks: {}, res: null, endsAt: 0, k: "", win: [], timed: false});
   const sane = s => s && typeof s === "object" && Array.isArray(s.ps) && s.phase ? {...fresh(), ...(s = window.scrub(s)), ps: s.ps.filter(p => p?.id && typeof p.name === "string"), ...(["ask", "tank", "rise"].includes(s.phase) && !s.order?.length ? {phase: "lobby"} : {})} : null;
   S = sane(lsGet(LS_SUB)) || fresh();
   let bc = null; try { bc = new BroadcastChannel("party-sub"); } catch {}
@@ -5071,7 +5009,7 @@ window.SUB = (() => {
     const snap = JSON.stringify(S), rev = S.rev;
     if (A[fn](...a) === false) return;
     if (JSON.stringify(S) === snap) return render();
-    if (!["answer", "tap", "seen", "skip", "pause", "resume"].includes(fn)) { undo.push(snap); if (undo.length > 20) undo.shift(); }
+    if (!["answer", "answer2", "tap", "seen", "skip", "pause", "resume"].includes(fn)) { undo.push(snap); if (undo.length > 20) undo.shift(); }
     S.rev = rev + 1; commit(); render();
   }
   function draw() {
@@ -5081,9 +5019,15 @@ window.SUB = (() => {
     return {q: r[0], o, a: o.indexOf(r[1])};
   }
   const startTurn = () => { S.k = S.phase + S.round + "-" + S.turn + "-" + uid(); Object.assign(S, DiveRules.turnClock(now(), S.sec, S.own)); S.timed = false; S.hold = false; };
-  const open = phase => { S.own = !!window.Phones; S.phase = phase; S.ans = {}; S.picks = {}; S.kick = {}; S.res = null; S.order = DiveRules.order(need().map(p => p.id), S.round); S.turn = 0; startTurn(); };
+  const open = phase => { S.own = !!window.Phones; S.phase = phase; S.ans = {}; S.fix = {}; S.pre = null; S.picks = {}; S.kick = {}; S.res = null; S.order = DiveRules.order(need().map(p => p.id), S.round); S.turn = 0; startTurn(); };
   const need = () => S.phase === "tank" ? S.ps.filter(p => S.risk.includes(p.id) || !p.out) : S.ps;
   const got = () => need().filter(p => answered(p.id)).length;
+  const correct = () => S.q.o[S.q.a], ok = id => S.fix?.[id] ?? DiveRules.matches(S.ans[id], correct());
+  function scoreAsk() { S.ps = JSON.parse(JSON.stringify(S.pre)); const right = S.ps.filter(p => ok(p.id)).map(p => p.id), back = [];
+    for (const p of S.ps) { const r = right.includes(p.id); if (r) p.score += 100; p.streak = r ? p.streak + 1 : 0; if (p.out && p.streak >= 2) { p.out = false; p.air = 1; back.push(p.id); } }
+    S.risk = S.ps.filter(p => !p.out && !right.includes(p.id)).map(p => p.id); S.res = {right, back}; }
+  function scoreRise() { S.ps = JSON.parse(JSON.stringify(S.pre)); S.res = {moves: {}}; for (const p of S.ps) { const kick = S.kick[p.id] || 10, m = DiveRules.riseBy(kick, ok(p.id)); S.res.moves[p.id] = m; p.depth = Math.max(0, p.depth - m); } }
+  const typed = v => String(v ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
   const answered = id => (S.phase === "tank" ? S.picks : S.ans)[id] != null;
   const nextTurn = timed => { if (!S.own && S.turn + 1 < S.order.length) { S.turn++; startTurn(); } else A.close(timed); };
   const A = {
@@ -5093,23 +5037,23 @@ window.SUB = (() => {
     start() { const named = S.ps.filter(p => p.name.trim()); if (named.length < 2) return toast("Add at least two players."), false; S.ps = named.map(p => ({...p, name: p.name.trim()})); S.ps.forEach(p => Object.assign(p, {air: 3, out: false, score: 0, streak: 0, depth: 0})); S.round = 1; S.win = []; S.q = draw(); open("ask"); },
     answer(c, kick) { const id = whoId(); if (S.phase === "tank") S.picks[id] = c; else { S.ans[id] = c; if (S.phase === "rise") S.kick[id] = kick; } nextTurn(false); },
     seen() { const c = DiveRules.turnSeen(S, now(), S.sec); if (!c) return false; Object.assign(S, c); },
-    tap(id, c, kick) { if (S.phase === "tank") S.picks[id] = c; else { S.ans[id] = c; if (S.phase === "rise") S.kick[id] = kick; } if (need().every(p => answered(p.id))) A.close(false); },
+    answer2(id, v, kick) { if (S.phase === "tank") S.picks[id] = v; else { S.ans[id] = v; if (S.phase === "rise") S.kick[id] = kick; } if (need().every(p => answered(p.id))) A.close(false); },
+    tap(id, c, kick) { if (S.phase === "tank") S.picks[id] = c; else { S.ans[id] = c === "right" ? correct() : "(wrong)"; if (S.phase === "rise") S.kick[id] = kick; } if (need().every(p => answered(p.id))) A.close(false); },
     skip(timed) { if (!isOpen()) return false; nextTurn(timed); },
     pause() { if (!isOpen()) return false; S.hold = true; S.endsAt = 0; S.passUntil = 0; },
     resume() { if (!isOpen()) return false; startTurn(); },
     close(timed) {
       if (!isOpen()) return false; S.endsAt = 0; S.passUntil = 0; S.hold = false; S.timed = !!timed;
       if (S.phase === "ask") {
-        const right = S.ps.filter(p => S.ans[p.id] === S.q.a).map(p => p.id), back = [];
-        for (const p of S.ps) { const ok = right.includes(p.id); if (ok) p.score += 100; p.streak = ok ? p.streak + 1 : 0; if (p.out && p.streak >= 2) { p.out = false; p.air = 1; back.push(p.id); } }
-        S.risk = S.ps.filter(p => !p.out && !right.includes(p.id)).map(p => p.id); S.res = {right, back}; S.phase = "asked";
+        S.pre = JSON.parse(JSON.stringify(S.ps)); scoreAsk(); S.phase = "asked";
       } else if (S.phase === "tank") {
         S.res = DiveRules.tankResult(S.risk, S.picks, DiveRules.tanks(S.risk), Math.random());
         for (const id of S.res.hit) { const p = P(id); if (p) { p.air--; if (p.air <= 0) { p.air = 0; p.out = true; p.streak = 0; } } } S.phase = "tanked";
       } else {
-        S.res = {moves: {}}; for (const p of S.ps) { const kick = S.kick[p.id] || 10, m = DiveRules.riseBy(kick, S.ans[p.id] === S.q.a); S.res.moves[p.id] = m; p.depth = Math.max(0, p.depth - m); } S.phase = "risen";
+        S.pre = JSON.parse(JSON.stringify(S.ps)); scoreRise(); S.phase = "risen";
       }
     },
+    mark(id) { if (!S.pre || !["asked", "risen"].includes(S.phase) || !P(id)) return false; S.fix = {...S.fix, [id]: !ok(id)}; S.phase === "asked" ? scoreAsk() : scoreRise(); }, // the host overrules the automatic check
     next() {
       if (S.phase === "asked" && S.risk.length) return open("tank");
       if (S.phase === "asked" || S.phase === "tanked") {
@@ -5122,7 +5066,8 @@ window.SUB = (() => {
       }
       return false;
     },
-    lobby() { S = {...fresh(S), ps: S.ps}; }
+    lobby() { S = {...fresh(S), ps: S.ps}; },
+    startOver() { S = {...fresh(S), ps: S.ps.map(p => ({...p, air: 3, out: false, score: 0, streak: 0, depth: 0}))}; }
   };
   const blank = () => ({id: uid().slice(0, 5), name: "", air: 3, out: false, score: 0, streak: 0, depth: 0});
   /* one answer at a time arrives from the pass-around phone */
@@ -5130,13 +5075,13 @@ window.SUB = (() => {
   function accept(m) {
     if (S.own) return;
     if (m?.seen) { if (curView === "host" && isOpen() && !S.hold && m.k === S.k && seenK !== S.k) { seenK = S.k; act("seen"); } return; }
-    if (curView !== "host" || !m || !isOpen() || S.hold || m.k !== S.k || m.id !== whoId() || !Number.isInteger(m.c) || m.c < 0 || m.c >= (S.phase === "tank" ? DiveRules.tanks(S.risk) : 4)) return;
-    act("answer", m.c, [10, 20, 30].includes(m.kick) ? m.kick : 10);
+    if (curView !== "host" || !m || !isOpen() || S.hold || m.k !== S.k || m.id !== whoId() || (S.phase === "tank" ? !Number.isInteger(m.c) || m.c < 0 || m.c >= DiveRules.tanks(S.risk) : !typed(m.text))) return;
+    act("answer", S.phase === "tank" ? m.c : typed(m.text), [10, 20, 30].includes(m.kick) ? m.kick : 10);
   }
   /* or from everyone's own phone */
   function input(id, m) {
-    if (curView !== "host" || !S.own || !isOpen() || S.hold || m.k !== S.k || !need().some(p => p.id === id) || answered(id) || !Number.isInteger(m.c) || m.c < 0 || m.c >= (S.phase === "tank" ? DiveRules.tanks(S.risk) : 4)) return;
-    act("tap", id, m.c, [10, 20, 30].includes(m.kick) ? m.kick : 10);
+    if (curView !== "host" || !S.own || !isOpen() || S.hold || m.k !== S.k || !need().some(p => p.id === id) || answered(id) || (S.phase === "tank" ? !Number.isInteger(m.c) || m.c < 0 || m.c >= DiveRules.tanks(S.risk) : !typed(m.text))) return;
+    act("answer2", id, S.phase === "tank" ? m.c : typed(m.text), [10, 20, 30].includes(m.kick) ? m.kick : 10);
   }
   function card(id) {
     const p = P(id), w = (h, p) => ({t: "wait", h, p});
@@ -5146,7 +5091,7 @@ window.SUB = (() => {
     if (S.hold) return w("Paused", "The host has paused the game.");
     if (!need().some(x => x.id === id)) return w("You're drifting", "Get two right in a row to come back.");
     const base = {k: S.k, done: answered(id), left: left()};
-    return S.phase === "tank" ? {...base, t: "tank", n: DiveRules.tanks(S.risk), risk: S.risk.includes(id)} : {...base, t: "ask", q: S.q.q, o: S.q.o, kick: S.phase === "rise", depth: p.depth};
+    return S.phase === "tank" ? {...base, t: "tank", n: DiveRules.tanks(S.risk), risk: S.risk.includes(id)} : {...base, t: "ask", q: S.q.q, kick: S.phase === "rise", depth: p.depth};
   }
   const addSeat = name => { while (S.ps.length < 8) S.ps.push(blank()); let p = S.ps.find(x => !x.name.trim() && document.activeElement?.id !== "dn-" + x.id); if (!p) { if (S.ps.length >= MAX_DIVERS) return null; S.ps.push(p = blank()); } p.name = name; S.rev++; commit(); render(); return p.id; };
   async function sendAnswer(m) {
@@ -5166,13 +5111,15 @@ window.SUB = (() => {
     else if (ph.sent) b = `<div class="panel"><h2>Locked in</h2><p class="note">Get ready to pass the phone.</p></div>`;
     else if (phIn() > 0) b = `<div class="panel passing"><p class="note">Pass the phone to</p><h2>${esc(w.name)}</h2><b class="passn">${phIn()}</b></div>`;
     else {
-      const risk = S.risk.includes(w.id), opts = `<div class="vlist">${S.q.o.map((o, i) => `<button class="vbtn opt" data-ph="ans" data-id="${i}"><i>${"ABCD"[i]}</i>${esc(o)}</button>`).join("")}</div>`;
+      const risk = S.risk.includes(w.id), opts = `<form class="typeans" id="ansform"><input class="fld ansin" id="ansin" maxlength="40" autocomplete="off" autocorrect="off" enterkeyhint="done" aria-label="Your answer" placeholder="Type your answer"><button class="big-cta">Lock in</button></form>`;
       b = `<div class="phme"><b>${esc(w.name)}</b><span class="num" id="subtime">${mmss(phLeft())}</span></div>`;
       if (S.phase === "tank") b += `<div class="panel"><h2>${risk ? "Grab a tank" : "Puncture a tank"}</h2><p class="note">${risk ? "You're safe if nobody else grabs yours and it isn't punctured." : "You got it right. Pick one to puncture. Keep it secret."}</p><div class="tankpick">${Array.from({length: DiveRules.tanks(S.risk)}, (_, i) => `<button class="vbtn" data-ph="ans" data-id="${i}">${i + 1}</button>`).join("")}</div></div>`;
       else if (S.phase === "rise" && ph.kick == null) b += `<div class="panel"><h2>How hard do you kick?</h2><p class="note">You're ${w.depth} metres down. Right: you rise that far. Wrong: you sink half of it.</p><div class="vlist">${[10, 20, 30].map(n => `<button class="vbtn" data-ph="kick" data-id="${n}">${n} metres</button>`).join("")}</div></div>`;
       else b += `<div class="phq">${esc(S.q.q)}</div>${opts}`;
     }
+    const was = $("#ansin")?.value, had = document.activeElement?.id === "ansin"; // keep what they've typed if the screen redraws
     app.innerHTML = `<div class="booth"><div class="bhead"><b>Low Air</b></div>${b}</div>`;
+    const inp = $("#ansin"); if (inp) { if (was) inp.value = was; if (had || !was) inp.focus(); }
   }
   /* host */
   const turnText = () => S.own && !S.hold ? `Everyone answers on their own phone. ${got()} of ${need().length} in. It moves on when everyone has answered.` : S.hold ? "Paused. Click <b>Carry on</b> when you're ready." : `Pass the phone to <b>${esc(who()?.name)}</b>. It moves on by itself after each answer.`;
@@ -5180,8 +5127,9 @@ window.SUB = (() => {
     const t = {lobby: S.own ? "Players join by scanning the code on the TV, or you can type names. Then click <b>Start the dive</b>." : "Type each player's name. Open this link on your phone, tap <b>Pass-around phone</b> and lock it to that page, then click <b>Start the dive</b>.", ask: turnText(), asked: S.risk.length ? "Click the blue button. Everyone who missed it has to grab a tank." : "Nobody missed it. Click the blue button.", tank: turnText(), tanked: "Read out who lost air, then click the blue button.", riseIntro: "Last part: five questions to reach the surface. Click the blue button.", rise: turnText(), risen: "See who moved, then click the blue button.", over: "That's the game. Play again, or click <b>All games</b>."}[S.phase];
     return `<div class="nowbar" role="status"><span>Do this now</span><p>${t}</p></div>`;
   }
-  const bar = () => `<div class="hbar"><div class="rd">Low Air<small>${S.phase === "lobby" ? "Setup" : /^ris/.test(S.phase) ? `To the surface${S.round ? `, ${S.round} of ${RISE_Q}` : ""}` : S.phase === "over" ? "Game over" : `Question ${S.round} of ${S.rounds}`}</small></div>${isOpen() ? `<div class="clock run"><span class="ledwin"><b class="led" id="subtime">${mmss(left())}</b></span><span class="st">${S.hold ? "Paused" : S.own ? "Answered" : passing() ? "Passing" : esc(who()?.name || "")}<br>${S.own ? got() : S.turn + 1} of ${S.own ? need().length : S.order.length}</span></div>` : ""}<span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn" data-s="undo" ${undo.length ? "" : "disabled"}>Undo</button>${S.phase !== "lobby" ? `<button class="tbtn danger" data-s="lobby">Setup</button>` : ""}</div>`;
-  const tapFor = () => { const l = S.own && isOpen() ? need().filter(p => !answered(p.id) && !Phones.has("sub", p.id)) : []; return l.length ? `<div class="tapfor"><p class="note">No phone connected. Tap their answer for them${S.phase === "rise" ? " (counts as a 10 metre kick)" : ""}:</p>${l.map(p => `<div><span>${esc(p.name)}</span><span>${Array.from({length: S.phase === "tank" ? DiveRules.tanks(S.risk) : 4}, (_, i) => `<button class="pick" data-s="tap" data-id="${esc(p.id)}" data-c="${i}" aria-label="${S.phase === "tank" ? "Tank " + (i + 1) : "Answer " + "ABCD"[i]} for ${esc(p.name)}">${S.phase === "tank" ? i + 1 : "ABCD"[i]}</button>`).join("")}</span></div>`).join("")}</div>` : ""; };
+  const bar = () => `<div class="hbar"><div class="rd">Low Air<small>${S.phase === "lobby" ? "Setup" : /^ris/.test(S.phase) ? `To the surface${S.round ? `, ${S.round} of ${RISE_Q}` : ""}` : S.phase === "over" ? "Game over" : `Question ${S.round} of ${S.rounds}`}</small></div>${isOpen() ? `<div class="clock run"><span class="ledwin"><b class="led" id="subtime">${mmss(left())}</b></span><span class="st">${S.hold ? "Paused" : S.own ? "Answered" : passing() ? "Passing" : esc(who()?.name || "")}<br>${S.own ? got() : S.turn + 1} of ${S.own ? need().length : S.order.length}</span></div>` : ""}<span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn" data-s="undo" ${undo.length ? "" : "disabled"}>Undo</button>${S.phase !== "lobby" ? `<button class="tbtn danger" data-s="lobby">Setup</button>` : ""}<button class="tbtn danger" data-s="startOver" title="Clears scores and goes back to setup. Names stay.">Start over</button></div>`;
+  const tapFor = () => { const l = S.own && isOpen() ? need().filter(p => !answered(p.id) && !Phones.has("sub", p.id)) : []; return l.length ? `<div class="tapfor"><p class="note">No phone connected. Ask them out loud and tap for them${S.phase === "rise" ? " (counts as a 10 metre kick)" : ""}:</p>${l.map(p => `<div><span>${esc(p.name)}</span><span>${(S.phase === "tank" ? Array.from({length: DiveRules.tanks(S.risk)}, (_, i) => [i, i + 1, "Tank " + (i + 1)]) : [["right", "Right", "Right answer"], ["wrong", "Wrong", "Wrong answer"]]).map(([v, t, l]) => `<button class="pick" data-s="tap" data-id="${esc(p.id)}" data-c="${v}" aria-label="${l} for ${esc(p.name)}">${t}</button>`).join("")}</span></div>`).join("")}</div>` : ""; };
+  const review = () => `<div class="review"><p class="note">What everyone typed. Tap one to switch it between right and wrong.</p>${S.ps.filter(p => p.name.trim() && (S.ans[p.id] != null || S.pre?.some(x => x.id === p.id && !x.out))).map(p => { const r = ok(p.id); return `<button class="pick ${r ? "yes" : "no"}" data-s="mark" data-id="${esc(p.id)}" aria-pressed="${r}"><b>${esc(p.name)}</b> ${esc(S.ans[p.id] || "no answer")} <span>${r ? "Right" : "Wrong"}</span></button>`; }).join("")}</div>`;
   const table = () => `<table class="ptable"><thead><tr><th>Diver</th><th class="n">${/^ris|over/.test(S.phase) ? "Depth" : "Air"}</th><th class="n">Score</th><th></th></tr></thead><tbody>${S.ps.map(p => `<tr><td>${esc(p.name)}${isOpen() && (S.phase === "tank" ? S.picks : S.ans)[p.id] != null ? ` <span class="badge s">In</span>` : ""}</td><td class="n">${/^ris|over/.test(S.phase) ? p.depth + " m" : p.out ? "Drifting" : p.air}</td><td class="n">${p.score}</td><td class="n"><button class="pick" data-s="remove" data-id="${esc(p.id)}">Remove</button></td></tr>`).join("")}</tbody></table>`;
   function host() {
     const names = ids => ids.map(id => esc(P(id)?.name || "")).join(", ") || "nobody"; let m;
@@ -5191,11 +5139,11 @@ window.SUB = (() => {
       const n = S.ps.filter(p => p.name.trim()).length;
       m = `<h3>Divers <small id="subn">${n} ready</small></h3>${S.ps.map((p, i) => `<div class="prow subrow"><span class="idx">${i + 1}</span><input class="fld" id="dn-${esc(p.id)}" data-diver="${esc(p.id)}" value="${esc(p.name)}" maxlength="14" placeholder="Player name" aria-label="Player ${i + 1}" autocomplete="off"></div>`).join("")}<p class="note">Rows left blank are skipped.</p><button class="ghost-cta" data-s="addRows" ${S.ps.length >= MAX_DIVERS ? "disabled" : ""}>Add 5 more rows</button><button class="big-cta" data-s="start" ${n > 1 && loaded ? "" : "disabled"}>${n > 1 ? "Start the dive" : "Add at least 2 players"}</button>`;
     }
-    else if (S.phase === "ask" || S.phase === "rise") m = `<div class="qcard"><p class="q">${esc(S.q.q)}</p><p class="a"><span>Answer</span><b>${"ABCD"[S.q.a]}. ${esc(S.q.o[S.q.a])}</b></p></div>${ctl}`;
+    else if (S.phase === "ask" || S.phase === "rise") m = `<div class="qcard"><p class="q">${esc(S.q.q)}</p><p class="a"><span>Answer</span><b>${esc(correct())}</b></p></div>${ctl}`;
     else if (S.phase === "tank") m = `<h3>Grabbing tanks</h3><p class="note">In danger: <b>${names(S.risk)}</b></p>${ctl}`;
     else if (S.phase === "over") m = `<h3>${names(S.win)} ${S.win.length > 1 ? "win" : "wins"}</h3><button class="big-cta" data-s="start">Play again, same divers</button><button class="ghost-cta" data-s="lobby">Back to setup</button>`;
-    else m = `<h3>${S.phase === "asked" ? `${"ABCD"[S.q.a]}. ${esc(S.q.o[S.q.a])}` : S.phase === "tanked" ? `Tank ${S.res.burst + 1} was punctured` : S.phase === "risen" ? `${"ABCD"[S.q.a]}. ${esc(S.q.o[S.q.a])}` : "To the surface"}</h3><p class="note">${S.phase === "asked" ? `Right: ${names(S.res.right)}. ${S.risk.length ? `In danger: ${names(S.risk)}.` : ""}` : S.phase === "tanked" ? `Lost air: ${names(S.res.hit)}.` : ""}</p><button class="big-cta" data-s="next">${S.phase === "asked" && S.risk.length ? "Grab the tanks" : S.phase === "riseIntro" ? "Start the climb" : S.phase === "risen" && (S.round >= RISE_Q || S.ps.some(p => p.depth <= 0)) ? "See who won" : S.phase !== "risen" && S.round >= S.rounds ? "On to the climb" : "Next question"}</button>`;
-    const set = S.phase === "lobby" ? `<details class="adv"><summary>Game settings <small>already set up</small></summary><div class="setg"><label>Questions<select class="fld" data-set="rounds">${SUB_ROUNDS.map(n => `<option ${S.rounds === n ? "selected" : ""}>${n}</option>`).join("")}</select></label><label>Seconds for each person to answer<select class="fld" data-set="sec">${[10, 15, 20, 30].map(n => `<option ${S.sec === n ? "selected" : ""}>${n}</option>`).join("")}</select></label></div><p class="note">${loaded ? pool().filter(r => !used.has(hash(normKey(r[0])))).length : "Loading"} unused questions.</p><button class="ghost-cta" data-s="gen" ${genBusy ? "disabled" : ""}>${genBusy ? "Claude is writing questions" : "Get 25 new questions from Claude"}</button></details><h3>How it works</h3><p class="note">Everyone answers the same question ${S.own ? "at the same time on their own phone." : "in turn on one phone, with 3 seconds to pass it between people."} Miss one and you must grab an air tank: you're safe only if nobody else grabbed it and it wasn't punctured by the players who got it right. Lose all three breaths and you drift, but two right answers in a row bring you back. After the last question, everyone swims for the surface.</p>` : `<h3>Divers</h3>${table()}`;
+    else m = `<h3>${S.phase === "asked" ? esc(correct()) : S.phase === "tanked" ? `Tank ${S.res.burst + 1} was punctured` : S.phase === "risen" ? esc(correct()) : "To the surface"}</h3><p class="note">${S.phase === "asked" ? `Right: ${names(S.res.right)}. ${S.risk.length ? `In danger: ${names(S.risk)}.` : ""}` : S.phase === "tanked" ? `Lost air: ${names(S.res.hit)}.` : ""}</p>${["asked", "risen"].includes(S.phase) ? review() : ""}<button class="big-cta" data-s="next">${S.phase === "asked" && S.risk.length ? "Grab the tanks" : S.phase === "riseIntro" ? "Start the climb" : S.phase === "risen" && (S.round >= RISE_Q || S.ps.some(p => p.depth <= 0)) ? "See who won" : S.phase !== "risen" && S.round >= S.rounds ? "On to the climb" : "Next question"}</button>`;
+    const set = S.phase === "lobby" ? `<details class="adv"><summary>Game settings <small>already set up</small></summary><div class="setg"><label>Questions<select class="fld" data-set="rounds">${SUB_ROUNDS.map(n => `<option ${S.rounds === n ? "selected" : ""}>${n}</option>`).join("")}</select></label><label>Seconds for each person to answer<select class="fld" data-set="sec">${[15, 20, 30, 45].map(n => `<option ${S.sec === n ? "selected" : ""}>${n}</option>`).join("")}</select></label></div><p class="note">${loaded ? pool().filter(r => !used.has(hash(normKey(r[0])))).length : "Loading"} unused questions.</p><button class="ghost-cta" data-s="gen" ${genBusy ? "disabled" : ""}>${genBusy ? "Claude is writing questions" : "Get 25 new questions from Claude"}</button></details><h3>How it works</h3><p class="note">Everyone answers the same question ${S.own ? "at the same time on their own phone." : "in turn on one phone, with 3 seconds to pass it between people."} Miss one and you must grab an air tank: you're safe only if nobody else grabbed it and it wasn't punctured by the players who got it right. Lose all three breaths and you drift, but two right answers in a row bring you back. After the last question, everyone swims for the surface.</p>` : `<h3>Divers</h3>${table()}`;
     app.innerHTML = `<div class="host">${bar()}${guide()}<div class="hgrid"><div class="panel">${m}</div><div class="panel">${set}</div></div></div>`;
   }
   /* TV */
@@ -5204,21 +5152,25 @@ window.SUB = (() => {
   const water = () => `<div class="water"><div class="surf">Surface</div>${[...S.ps].sort((a, b) => a.depth - b.depth).map((p, i) => `<div class="swim" style="--d:${Math.min(1, p.depth / 120)};--x:${(i + .5) / S.ps.length}"><b>${esc(p.name)}</b><span>${p.depth} m${S.res?.moves?.[p.id] != null ? ` <em class="${S.res.moves[p.id] > 0 ? "up" : "dn"}">${S.res.moves[p.id] > 0 ? "+" : "−"}${Math.abs(S.res.moves[p.id])}</em>` : ""}</span></div>`).join("")}</div>`;
   function tv() {
     const names = ids => ids.map(id => esc(P(id)?.name || "")).join(", "), clock = isOpen() && !passing() && !S.hold ? `<span class="ledwin lclock" id="subclock"><b class="led" id="subtime">${mmss(left())}</b></span>` : "<span></span>";
-    const opts = show => `<div class="opts">${S.q.o.map((o, i) => `<div class="optn ${show ? (i === S.q.a ? "yes" : "no") : ""}"><i>${"ABCD"[i]}</i>${esc(o)}</div>`).join("")}</div>`;
     const top = t => `<div class="subtop"><div class="kicker">${t}</div>${clock}<div class="kicker">${isOpen() ? S.hold ? "Paused" : S.own ? `<b class="lit-cyan">${got()} of ${need().length}</b> answered` : passing() ? `Pass the phone to <b class="lit-cyan">${esc(who()?.name || "")}</b>` : `<b class="lit-cyan">${esc(who()?.name || "")}</b> is answering` : ""}</div></div>`; let b;
     if (S.phase === "lobby") b = `<div class="hero"><div class="huge">Low Air</div><div class="sub">${S.own ? "Answer on your phone." : "One phone, passed around."} Wrong answers cost air.</div></div>${divers()}`;
-    else if (S.phase === "ask") b = top(`Question ${S.round} of ${S.rounds}`) + `<div class="subq">${esc(S.q.q)}</div>${opts()}${divers()}`;
-    else if (S.phase === "asked") b = top(`Question ${S.round} of ${S.rounds}`) + `<div class="subq">${esc(S.q.q)}</div>${opts(true)}${divers(S.risk)}`;
+    else if (S.phase === "ask") b = top(`Question ${S.round} of ${S.rounds}`) + `<div class="subq">${esc(S.q.q)}</div>${divers()}`;
+    else if (S.phase === "asked") b = top(`Question ${S.round} of ${S.rounds}`) + `<div class="subq">${esc(S.q.q)}</div><div class="subans"><span>Answer</span><b>${esc(correct())}</b></div>${divers(S.risk)}`;
     else if (S.phase === "tank" || S.phase === "tanked") { const n = DiveRules.tanks(S.risk), done = S.phase === "tanked"; b = top(done ? "The tanks" : "Grab a tank that nobody else grabs") + `<div class="tankrow">${Array.from({length: n}, (_, i) => `<div class="bigtank ${done && S.res.burst === i ? "burst" : ""}"><div class="cyl"><i></i></div><b>${i + 1}</b><span>${done ? names(S.risk.filter(id => S.picks[id] === i)) : ""}</span></div>`).join("")}</div><div class="sub center">${done ? (S.res.hit.length ? `Lost air: <b class="lit-red">${names(S.res.hit)}</b>` : "Everyone kept their air") : `In danger: <b>${names(S.risk)}</b>`}</div>${divers(done ? S.res.hit : S.risk)}`; }
-    else if (S.phase === "rise") b = top(`To the surface, ${S.round} of ${RISE_Q}`) + `<div class="subq">${esc(S.q.q)}</div>${opts()}${divers()}`;
+    else if (S.phase === "rise") b = top(`To the surface, ${S.round} of ${RISE_Q}`) + `<div class="subq">${esc(S.q.q)}</div>${divers()}`;
     else if (S.phase === "riseIntro") b = top("Swim for the surface") + water();
-    else if (S.phase === "risen") b = top(`${"ABCD"[S.q.a]}. ${esc(S.q.o[S.q.a])}`) + water();
+    else if (S.phase === "risen") b = top(`Answer: ${esc(correct())}`) + water();
     else b = `<div class="hero"><div class="kicker">First to the surface</div><div class="huge lit-gold">${names(S.win)}</div></div>${water()}`;
     const ch = S.phase !== lastPhase; lastPhase = S.phase;
     app.innerHTML = `<div class="scr"><div class="substage ${ch ? "enter" : ""}">${b}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`;
     if (ch) { if (S.phase === "over") FX.confetti(); else FX.stopConfetti(); if (AU.on) ({ask: SFX.sting, rise: SFX.sting, asked: SFX.ding, tank: SFX.riser, tanked: () => S.res.hit.length ? SFX.wrong() : SFX.correct(6), riseIntro: SFX.riser, risen: SFX.whoosh, over: SFX.fanfare}[S.phase] || (() => {}))(); }
   }
   function render() { if (curView === "host") { const el = document.activeElement, id = el?.id, at = el?.selectionStart; host(); if (id?.startsWith("dn-") && $("#" + id)) { $("#" + id).focus(); try { $("#" + id).setSelectionRange(at, at); } catch {} } } else if (curView === "booth") phone(); else if (curView === "screen") tv(); }
+  app.addEventListener("submit", e => {
+    if (e.target.id !== "ansform" || curView !== "booth") return; e.preventDefault(); const text = typed($("#ansin")?.value); if (!text) return toast("Type an answer first.");
+    if (ph.sent) return; ph.sent = true; const k = ph.k; phone();
+    sendAnswer({k, id: whoId(), text, kick: ph.kick || 0, at: now()}).then(ok => { if (!ok && ph.k === k) { ph.sent = false; toast("That didn't send. Try again."); phone(); } });
+  });
   app.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b || b.disabled) return;
     if (curView === "booth" && b.dataset.ph) {
@@ -5229,11 +5181,11 @@ window.SUB = (() => {
     if (curView !== "host") return;
     if (b.dataset.go) return Hub.go(b.dataset.go);
     const s = b.dataset.s; if (!s) return;
-    if (s === "tap") return act("tap", b.dataset.id, +b.dataset.c, 10);
+    if (s === "tap") return act("tap", b.dataset.id, /^\d+$/.test(b.dataset.c) ? +b.dataset.c : b.dataset.c, 10);
     if (s === "undo") { const u = undo.pop(); if (!u) return; const rev = S.rev; S = JSON.parse(u); S.rev = rev + 1; if (isOpen()) startTurn(); commit(); return render(); }
     if (s === "gen") return gen();
-    if (s === "remove" || s === "lobby") { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again"; return; } }
-    act(s, s === "remove" ? b.dataset.id : false);
+    if (s === "remove" || s === "lobby" || s === "startOver") { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again"; return; } }
+    act(s, s === "remove" || s === "mark" ? b.dataset.id : false);
   });
   let typeT;
   app.addEventListener("input", e => { const p = e.target.dataset.diver && P(e.target.dataset.diver); if (!p || curView !== "host") return; p.name = e.target.value.slice(0, 14); const n = S.ps.filter(x => x.name.trim()).length, b = $('#app-sub [data-s=start]'); $("#subn").textContent = n + " ready"; b.disabled = n < 2 || !loaded; b.textContent = n > 1 ? "Start the dive" : "Add at least 2 players"; clearTimeout(typeT); typeT = setTimeout(() => { S.rev++; commit(); }, 400); });
@@ -5279,352 +5231,151 @@ window.SUB = (() => {
     render, act, clock: () => isOpen() && S.endsAt && !passing() ? {key: S.k, left: left()} : null, timedOut: () => false, resume: () => !["lobby", "over"].includes(S.phase), get S() { return S; }
   };
 })();
-/* ================= Motion Cup: players' phones become controllers (bowling, archery, a sword duel, table tennis) ================= */
-// Rules, kept free of the page so they can be tested on their own. Lane x runs -1..1 across, y 0..1 from the line to the head pin.
-const MotionRules = {
-  PINS: [[0, 0], [-1, 1], [1, 1], [-2, 2], [0, 2], [2, 2], [-3, 3], [-1, 3], [1, 3], [3, 3]].map(([c, r]) => [c * .12, 1 + r * .06]),
-  // Frame totals for `n` frames (null until a frame can be scored), ten-pin rules with bonus rolls in the last frame.
-  bowlScore(rolls, n) {
-    const out = []; let i = 0, cum = 0, ok = true;
-    for (let f = 0; f < n; f++) {
-      const a = rolls[i], b = rolls[i + 1], c = rolls[i + 2];
-      if (a === undefined) { out.push(null); ok = false; continue; }
-      if (a === 10) { i += 1; if (ok && b !== undefined && c !== undefined) out.push(cum += 10 + b + c); else { out.push(null); ok = false; } continue; }
-      i += 2; if (b === undefined) { out.push(null); ok = false; continue; }
-      if (a + b === 10) { if (ok && c !== undefined) out.push(cum += 10 + c); else { out.push(null); ok = false; } continue; }
-      if (ok) out.push(cum += a + b); else out.push(null);
-    }
-    return {frames: out, total: out.reduce((s, x) => x ?? s, 0), done: out[n - 1] != null};
-  },
-  frameDone: (fr, last) => !last ? fr[0] === 10 || fr.length === 2 : fr.length === 3 || (fr.length === 2 && fr[0] + fr[1] < 10),
-  // One throw: x is where it is aimed, speed 0..1, spin -1..1 curls it late. `rnd` decides close calls, so a replay matches.
-  bowlRoll({x, speed, spin}, standing, rnd) {
-    const P = MotionRules.PINS, path = [], at = y => x + .6 * spin * y * y;
-    for (let i = 0; i <= 24; i++) { const y = i / 20, px = at(y); path.push([+px.toFixed(3), +y.toFixed(3)]); if (Math.abs(px) > .9) return {down: [], path, gutter: true}; }
-    const down = new Set();
-    for (const p of standing) for (let y = 1; y <= 1.2; y += .01) if (Math.hypot(at(y) - P[p][0], y - P[p][1]) < .13) { down.add(p); break; }
-    const q = [...down], push = .35 + .6 * speed;
-    while (q.length) { const f = q.shift(); for (const p of standing) if (!down.has(p) && P[p][1] >= P[f][1] - .01 && Math.hypot(P[p][0] - P[f][0], P[p][1] - P[f][1]) < .27 && rnd() < push) { down.add(p); q.push(p); } }
-    return {down: [...down].sort((a, b) => a - b), path, gutter: false};
-  },
-  arrowScore: (x, y) => { const d = Math.hypot(x, y); return d >= 1 ? 0 : 10 - Math.floor(d * 10); },
-  // Weak draws drift with the wind and drop.
-  arrowLand: ({x, y, power}, wind) => ({x: Math.round((x + wind * (1.2 - power)) * 1000) / 1000, y: Math.round((y + (1 - power) * .3) * 1000) / 1000}),
-  // Both swing after the arrow: the right direction wins, the quicker of two right ones wins, swinging early loses.
-  duelJudge(cue, a, b) {
-    if (a?.foul || b?.foul) return a?.foul && b?.foul ? null : a?.foul ? "b" : "a";
-    const ok = s => s && s.dir === cue, A = ok(a), B = ok(b);
-    return A && B ? (a.rt <= b.rt ? "a" : "b") : A ? "a" : B ? "b" : null;
-  },
-  // t is when the swing peaked, T when the ball reached the paddle (both on the host's clock).
-  pongHit(T, t, kind) {
-    const d = t - T, q = Math.abs(d) <= 80 ? "perfect" : Math.abs(d) <= 200 ? "good" : "miss";
-    return {q, angle: Math.max(-1, Math.min(1, Math.round((kind === "back" ? -d : d) / 500 * 100) / 100))};
-  }
-};
-const MO_EVENTS = {
-  bowl: {name: "Bowling", how: "Aim, hold the grip, swing your arm and let go. Twist your wrist to curl it.", who: "Everyone takes turns"},
-  arch: {name: "Archery", how: "Tilt the phone to aim, hold to draw, let go to shoot. Mind the wind.", who: "Everyone takes turns"},
-  duel: {name: "Sword duel", how: "When the arrow shows, swing that way. Fastest right swing lands the hit.", who: "Two at a time"},
-  pong: {name: "Table tennis", how: "Swing as the ball reaches your end. Right on time aims it, late or early angles it.", who: "Two at a time"}
-};
-window.MOT = (() => {
-  const app = $("#app-mo"), LS_MO = "mo-state-v1", R = MotionRules, ALL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-  let curView = "", S, lastPhase = null, bc = null, raf = 0;
-  try { bc = new BroadcastChannel("party-mo"); } catch {}
-  const fresh = k => ({rev: k?.rev || 0, phase: "lobby", ev: k?.ev || "bowl", players: k?.players || [], pair: k?.pair || [], set: k?.set || {frames: 3, arrows: 5, duelTo: 3, pongTo: 7}, g: null, wins: k?.wins || {}});
-  const sane = s => s && typeof s === "object" && Array.isArray(s.players) && MO_EVENTS[s.ev] ? {...fresh(), ...(s = window.scrub(s)), players: s.players.filter(p => p?.id && typeof p.name === "string"), ...(s.phase === "play" && !s.g ? {phase: "lobby"} : {})} : null;
-  S = sane(lsGet(LS_MO)) || fresh();
-  const P = id => S.players.find(p => p.id === id), nm = id => P(id)?.name || "?";
-  function commit() { S.rev++; lsSet(LS_MO, S); try { bc?.postMessage(S); } catch {} window.Phones?.flush?.(); render(); }
-  if (bc) bc.onmessage = e => { const d = sane(e.data); if (curView !== "host" && d && d.rev >= S.rev) { S = d; render(); } };
-  addEventListener("storage", e => { if (e.key === LS_MO && curView !== "host") { const d = sane(lsGet(LS_MO)); if (d) { S = d; render(); } } });
-  const rnd = () => Math.random(), key = () => uid(), wind = () => Math.round((rnd() * 1.2 - .6) * 100) / 100;
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, +v || 0));
-  /* ---------- starting an event ---------- */
-  function start() {
-    const ids = S.players.map(p => p.id), two = S.pair.filter(id => P(id)).slice(0, 2);
-    if (["duel", "pong"].includes(S.ev)) { if (two.length < 2) { if (ids.length < 2) return toast("Two players need to join first."); S.pair = ids.slice(0, 2); return start(); } }
-    else if (!ids.length) return toast("Players join by scanning the code on the TV.");
-    const t = now();
-    S.g = {bowl: () => ({order: ids, turn: 0, frame: 0, rolls: Object.fromEntries(ids.map(id => [id, []])), cur: [], standing: ALL, k: key(), readyAt: t, last: null}),
-      arch: () => ({order: ids, turn: 0, shots: Object.fromEntries(ids.map(id => [id, []])), wind: wind(), k: key(), readyAt: t, last: null}),
-      duel: () => ({a: S.pair[0], b: S.pair[1], hits: {a: 0, b: 0}, st: "ready", cue: null, cueAt: t + 2500 + rnd() * 2000, got: {}, k: key(), last: null}),
-      pong: () => ({a: S.pair[0], b: S.pair[1], score: {a: 0, b: 0}, serve: "a", hitter: "a", ball: null, rally: 0, k: key(), last: null})}[S.ev]();
-    S.phase = "play"; commit();
-  }
-  const side = (g, id) => g.a === id ? "a" : g.b === id ? "b" : null, other = s => s === "a" ? "b" : "a";
-  function finish(winner) { S.phase = "over"; S.g.winner = winner || null; if (winner) S.wins[winner] = (S.wins[winner] || 0) + 1; commit(); }
-  /* ---------- results of each action ---------- */
-  function bowlThrow(v) {
-    const g = S.g, id = g.order[g.turn], last = g.frame === S.set.frames - 1;
-    const res = R.bowlRoll({x: clamp(v.x, -.85, .85), speed: clamp(v.speed, .1, 1), spin: clamp(v.spin, -1, 1)}, g.standing, rnd);
-    g.rolls[id].push(res.down.length); g.cur.push(res.down.length); g.last = {...res, by: id, before: g.standing, at: now()};
-    g.standing = g.standing.filter(p => !res.down.includes(p)); g.k = key(); g.readyAt = now() + 3600;
-    if (R.frameDone(g.cur, last)) { g.cur = []; g.standing = ALL; if (++g.turn >= g.order.length) { g.turn = 0; if (++g.frame >= S.set.frames) { const tot = id => R.bowlScore(g.rolls[id], S.set.frames).total; return setTimeout(() => finish([...g.order].sort((a, b) => tot(b) - tot(a))[0]), 3800), commit(); } } }
-    else if (last && !g.standing.length) g.standing = ALL; // a strike or spare in the last frame resets the pins
-    commit();
-  }
-  function archShot(v) {
-    const g = S.g, id = g.order[g.turn], land = R.arrowLand({x: clamp(v.x, -1.5, 1.5), y: clamp(v.y, -1.5, 1.5), power: clamp(v.power, 0, 1)}, g.wind), s = R.arrowScore(land.x, land.y);
-    g.shots[id].push({...land, s}); g.last = {...land, s, by: id, at: now()}; g.k = key(); g.wind = wind(); g.readyAt = now() + 2600;
-    if (++g.turn >= g.order.length) g.turn = 0;
-    if (g.order.every(p => g.shots[p].length >= S.set.arrows)) { const tot = id => g.shots[id].reduce((a, x) => a + x.s, 0); setTimeout(() => finish([...g.order].sort((a, b) => tot(b) - tot(a))[0]), 2800); }
-    commit();
-  }
-  function duelJudge() {
-    const g = S.g, w = R.duelJudge(g.cue, g.got.a, g.got.b);
-    g.st = "result"; g.last = {w, cue: g.cue, a: g.got.a || null, b: g.got.b || null, at: now()};
-    if (w) g.hits[w]++;
-    if (w && g.hits[w] >= S.set.duelTo) { commit(); return setTimeout(() => finish(g[w]), 2200); }
-    g.next = now() + 2400; commit();
-  }
-  function pongServe(s, t) { const g = S.g, fl = 1500; g.ball = {from: s, t0: t, t1: t + fl, y0: 0, y1: (rnd() - .5) * .6}; g.hitter = other(s); g.k = key(); g.rally = 0; g.wait = false; }
-  function pongPoint(win) {
-    const g = S.g; g.score[win]++; g.last = {point: win, at: now()}; g.ball = null; g.k = key();
-    const n = g.score.a + g.score.b; g.serve = Math.floor(n / 2) % 2 ? "b" : "a"; g.hitter = g.serve; g.wait = true;
-    if (g.score[win] >= S.set.pongTo && g.score[win] - g.score[other(win)] >= 2) { commit(); return setTimeout(() => finish(g[win]), 2000); }
-    commit();
-  }
-  /* ---------- from players' phones ---------- */
-  function input(id, m) {
-    if (curView !== "host" || S.phase !== "play" || !m || m.k !== S.g.k) return; const g = S.g, v = m.v && typeof m.v === "object" ? m.v : {};
-    if (S.ev === "bowl" && g.order[g.turn] === id && now() >= g.readyAt && g.frame < S.set.frames) bowlThrow(v);
-    else if (S.ev === "arch" && g.order[g.turn] === id && now() >= g.readyAt && g.shots[id].length < S.set.arrows) archShot(v);
-    else if (S.ev === "duel") { const s = side(g, id); if (!s || g.got[s]) return;
-      if (g.st === "ready" && v.foul) { g.got[s] = {foul: true}; g.cue = g.cue || "up"; return duelJudge(); }
-      if (g.st === "cue" && ["left", "right", "up"].includes(v.dir)) { g.got[s] = {dir: v.dir, rt: clamp(v.rt, 0, 5000)}; if (g.got.a && g.got.b) duelJudge(); else commit(); } }
-    else if (S.ev === "pong") { const s = side(g, id); if (s !== g.hitter) return; const t = clamp(v.t, now() - 5000, now() + 1000), kind = v.kind === "back" ? "back" : "fore";
-      if (g.wait || !g.ball) return pongServe(s, Math.max(now(), t)), commit();
-      const h = R.pongHit(g.ball.t1, t, kind); if (h.q === "miss") return pongPoint(other(s));
-      const fl = Math.max(650, 1500 - g.rally * 60 - (h.q === "perfect" ? 150 : 0)); g.rally++;
-      const t0 = now(); g.ball = {from: s, t0, t1: t0 + fl, y0: g.ball.y1, y1: clamp(g.ball.y1 + h.angle * .6, -.45, .45), q: h.q}; g.hitter = other(s); g.k = key(); g.last = {hit: s, q: h.q, at: now()}; commit(); }
-  }
-  // what each phone shows
-  function card(id) {
-    const w = (h, p) => ({t: "wait", h, p}), g = S.g;
-    if (S.phase === "lobby") return {t: "mo", ev: "practice"};
-    if (S.phase === "over") return w(g?.winner === id ? "You won" : "Event over", "Look at the TV.");
-    if (S.ev === "bowl" || S.ev === "arch") {
-      if (S.ev === "bowl" ? g.frame >= S.set.frames : g.order.every(p => g.shots[p].length >= S.set.arrows)) return w("That's everyone", "Look at the TV for the result.");
-      const cur = g.order[g.turn]; if (cur !== id) return w(`${nm(cur)} is up`, "Watch the TV. Your phone wakes up on your turn.");
-      if (now() < g.readyAt) return w("Watch the TV", "Your turn comes up in a moment.");
-      return S.ev === "bowl" ? {t: "mo", ev: "bowl", k: g.k, standing: g.standing, frame: g.frame + 1, of: S.set.frames, roll: g.cur.length + 1} : {t: "mo", ev: "arch", k: g.k, wind: g.wind, n: g.shots[id].length + 1, of: S.set.arrows};
-    }
-    const s = side(g, id); if (!s) return w(`${nm(g.a)} vs ${nm(g.b)}`, "Watch the TV. Winner stays on.");
-    if (S.ev === "duel") return {t: "mo", ev: "duel", k: g.k, st: g.got[s] ? "done" : g.st, done: !!g.got[s], cue: g.st === "cue" ? g.cue : null};
-    return {t: "mo", ev: "pong", k: g.k, role: g.hitter === s ? (g.wait || !g.ball ? "serve" : "hit") : "wait", at: g.ball?.t1 || 0, me: g.score[s], them: g.score[other(s)]};
-  }
-  /* ---------- host clock: duel cues and table tennis misses ---------- */
-  setInterval(() => {
-    if (curView !== "host" || S.phase !== "play") return; const g = S.g;
-    if (S.ev === "duel") {
-      if (g.st === "ready" && now() >= g.cueAt) { g.st = "cue"; g.cue = ["left", "right", "up"][Math.floor(rnd() * 3)]; g.cueShown = now(); g.k = key(); commit(); }
-      else if (g.st === "cue" && now() > g.cueShown + 3000) duelJudge();
-      else if (g.st === "result" && g.next && now() >= g.next) { Object.assign(g, {st: "ready", cue: null, got: {}, next: 0, cueAt: now() + 1800 + rnd() * 2500, k: key()}); commit(); }
-    }
-    if (S.ev === "pong" && g.ball && !g.wait && now() > g.ball.t1 + 650) pongPoint(other(g.hitter)); // missed: the swing never arrived
-  }, 50);
-  /* ---------- host screen ---------- */
-  const scoreRows = () => {
-    const g = S.g; if (!g) return [];
-    if (S.ev === "bowl") return g.order.map(id => [id, R.bowlScore(g.rolls[id], S.set.frames).total, R.bowlScore(g.rolls[id], S.set.frames).frames.map(x => x ?? "").join(" · ")]);
-    if (S.ev === "arch") return g.order.map(id => [id, g.shots[id].reduce((a, x) => a + x.s, 0), g.shots[id].map(x => x.s).join(" · ")]);
-    if (S.ev === "duel") return [[g.a, g.hits.a, "hits"], [g.b, g.hits.b, "hits"]];
-    return [[g.a, g.score.a, "points"], [g.b, g.score.b, "points"]];
-  };
-  function guide() {
-    const g = S.g, t = S.phase === "lobby" ? (S.players.length ? "Pick an event and click <b>Start</b>. Players can practise their swing on their phones meanwhile." : "Players scan the code on the TV to join. Their phones become the controllers.")
-      : S.phase === "over" ? "Event over. Pick another event or play this one again."
-      : ["bowl", "arch"].includes(S.ev) ? `<b>${esc(nm(g.order[g.turn]))}</b> is up. They use their own phone.`
-      : `<b>${esc(nm(g.a))}</b> vs <b>${esc(nm(g.b))}</b>. ${S.ev === "duel" ? "Swing the way the arrow points." : "Swing when the ball reaches you."}`;
-    return `<div class="nowbar" role="status"><span>Do this now</span><p>${t}</p></div>`;
-  }
-  function host() {
-    const ev = MO_EVENTS[S.ev], two = ["duel", "pong"].includes(S.ev);
-    const bar = `<div class="hbar"><div class="rd">Motion Cup<small>${S.phase === "lobby" ? "Setup" : esc(ev.name)}</small></div><span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a>${S.phase !== "lobby" ? `<button class="tbtn danger" data-mo="lobby">Back to events</button>` : ""}</div>`;
-    const players = S.players.length ? `<div class="histlist" style="max-height:none">${S.players.map(p => `<div><span>${esc(p.name)}${S.wins[p.id] ? ` <span class="badge s">${S.wins[p.id]} won</span>` : ""}</span><span>${window.Phones?.has("mo", p.id) ? "phone connected" : "no phone"} <button class="pick" data-mo="remove" data-id="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">Remove</button></span></div>`).join("")}</div>` : `<p class="note">Nobody yet. Players scan the code on the TV.</p>`;
-    let m;
-    if (S.phase === "lobby") {
-      const sel = n => `<select class="fld" data-pair="${n}" aria-label="${n ? "Second" : "First"} player">${S.players.map(p => `<option value="${esc(p.id)}" ${(S.pair[n] || S.players[n]?.id) === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`;
-      const opt = {bowl: ["frames", "Frames", [3, 5, 10]], arch: ["arrows", "Arrows each", [3, 5, 8]], duel: ["duelTo", "Hits to win", [3, 5, 7]], pong: ["pongTo", "Points to win", [5, 7, 11]]}[S.ev];
-      m = `<h3>Pick an event</h3><div class="mo-evs">${Object.entries(MO_EVENTS).map(([k, e]) => `<button class="mo-ev ${S.ev === k ? "on" : ""}" data-mo="ev" data-id="${k}" aria-pressed="${S.ev === k}"><b>${e.name}</b><span>${e.how}</span><small>${e.who}</small></button>`).join("")}</div>
-        <div class="setg"><label>${opt[1]}<select class="fld" data-set="${opt[0]}">${opt[2].map(n => `<option ${S.set[opt[0]] === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>${two && S.players.length >= 2 ? `<label>Player one${sel(0)}</label><label>Player two${sel(1)}</label>` : ""}</div>
-        <button class="big-cta" data-mo="start" ${S.players.length >= (two ? 2 : 1) ? "" : "disabled"}>${S.players.length >= (two ? 2 : 1) ? `Start ${ev.name.toLowerCase()}` : two ? "Two players need to join" : "Waiting for players"}</button>`;
-    } else {
-      const rows = scoreRows().sort((a, b) => b[1] - a[1]);
-      m = `<h3>${esc(ev.name)} <small>${S.phase === "over" ? "Final" : "Live"}</small></h3><table class="ptable"><thead><tr><th>Player</th><th class="n">Score</th><th>Detail</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(nm(r[0]))}</td><td class="n">${r[1]}</td><td>${esc(r[2])}</td></tr>`).join("")}</tbody></table>
-        ${S.phase === "play" && ["bowl", "arch"].includes(S.ev) ? `<button class="ghost-cta" data-mo="skip">Skip ${esc(nm(S.g.order[S.g.turn]))}'s turn</button>` : ""}
-        ${S.phase === "over" ? `<button class="big-cta" data-mo="again">${two ? "Next match: winner stays on" : "Play again"}</button>` : `<button class="ghost-cta" data-mo="end">End the event now</button>`}`;
-    }
-    app.innerHTML = `<div class="host">${bar}${guide()}<div class="hgrid"><div class="panel">${m}</div><div class="panel"><h3>Players <small>${S.players.length} joined</small></h3>${players}<p class="note">Phones need motion turned on. On iPhone each player taps <b>Turn on motion</b> once. Anyone can use the on-screen buttons instead.</p></div></div></div>`;
-  }
+/* ================= shared parts of the phone round games (Ballpark, Word Bluff): players, saving, timers, the host and TV frames ================= */
+function roundGame({slot, title, data, fresh, phases, onTick}) {
+  const app = $("#app-" + slot), LS = slot + "-state-v1"; let view = "", bc = null, lastPhase = null, bank = [], used = new Set(lsGet(slot + "-used") || []);
+  try { bc = new BroadcastChannel("party-" + slot); } catch {}
+  const base = k => ({rev: k?.rev || 0, phase: "lobby", players: (k?.players || []).map(p => ({...p, score: 0})), rounds: k?.rounds || 8, sec: k?.sec || 30, round: 0, k: "", endsAt: 0, ...fresh(k)});
+  const sane = s => s && typeof s === "object" && Array.isArray(s.players) && s.phase ? {...base(), ...(s = window.scrub(s)), players: s.players.filter(p => p?.id && typeof p.name === "string").map(p => ({...p, score: +p.score || 0}))} : null;
+  const G = {S: sane(lsGet(LS)) || base(), app, get view() { return view; }, P: id => G.S.players.find(p => p.id === id), nm: id => G.P(id)?.name || "?", left: () => Math.max(0, G.S.endsAt - now())};
+  G.commit = () => { G.S.rev++; lsSet(LS, G.S); try { bc?.postMessage(G.S); } catch {} window.Phones?.flush?.(); G.render(); };
+  if (bc) bc.onmessage = e => { const d = sane(e.data); if (view !== "host" && d && d.rev >= G.S.rev) { G.S = d; G.render(); } };
+  addEventListener("storage", e => { if (e.key === LS && view !== "host") { const d = sane(lsGet(LS)); if (d) { G.S = d; G.render(); } } });
+  G.draw = () => { let av = bank.filter((_, i) => !used.has(i)); if (!av.length) { used.clear(); av = bank; } const i = bank.indexOf(av[Math.floor(Math.random() * av.length)]); used.add(i); lsSet(slot + "-used", [...used]); return bank[i]; };
+  G.timer = sec => { G.S.endsAt = now() + sec * 1000; G.S.k = uid(); };
+  G.startOver = () => { G.S = {...base(G.S), rev: G.S.rev}; G.commit(); };
+  G.arm = (b, text) => { if (b.dataset.armed) return true; b.dataset.armed = 1; b.textContent = text; setTimeout(() => { if (b.isConnected) G.render(); }, 2500); return false; };
+  G.board = (pts) => `<table class="ptable"><thead><tr><th>Player</th><th class="n">This round</th><th class="n">Total</th></tr></thead><tbody>${[...G.S.players].sort((a, b) => b.score - a.score).map(p => `<tr><td>${esc(p.name)}</td><td class="n">${pts && pts[p.id] != null ? "+" + pts[p.id] : ""}</td><td class="n">${p.score}</td></tr>`).join("")}</tbody></table>`;
+  G.frame = (guide, main, side) => `<div class="host"><div class="hbar"><div class="rd">${title}<small>${G.S.phase === "lobby" ? "Setup" : G.S.phase === "over" ? "Final scores" : `Round ${G.S.round} of ${G.S.rounds}`}</small></div><span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn danger" data-rg="startOver" title="Clears scores and goes back to setup. Players stay.">Start over</button></div><div class="nowbar" role="status"><span>Do this now</span><p>${guide}</p></div><div class="hgrid"><div class="panel">${main}</div><div class="panel">${side}</div></div></div>`;
+  G.players = () => G.S.players.length ? `<div class="histlist" style="max-height:none">${G.S.players.map(p => `<div><span>${esc(p.name)}</span><span>${window.Phones?.has(slot, p.id) ? "phone connected" : "no phone"} <button class="pick" data-rg="remove" data-id="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">Remove</button></span></div>`).join("")}</div>` : `<p class="note">Nobody yet. Players go to the player link and type the code on the TV.</p>`;
+  G.settings = () => `<div class="setg"><label>Rounds<select class="fld" data-rgset="rounds">${[5, 8, 10, 15].map(n => `<option ${G.S.rounds === n ? "selected" : ""}>${n}</option>`).join("")}</select></label><label>Seconds to answer<select class="fld" data-rgset="sec">${[20, 30, 45, 60, 90].map(n => `<option ${G.S.sec === n ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>`;
+  G.dots = ids => `<div class="votesin">${G.S.players.map(p => `<i class="${ids.includes(p.id) ? "on" : ""}" title="${esc(p.name)}"></i>`).join("")}<span>${ids.length} of ${G.S.players.length} in</span></div>`;
+  G.tvFrame = (body, top = "") => { const ch = G.S.phase !== lastPhase; lastPhase = G.S.phase; if (ch && G.S.phase === "over") FX.confetti(); else if (ch) FX.stopConfetti();
+    return `<div class="scr"><div class="substage ${ch ? "enter" : ""}">${top}${body}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; };
+  G.clockTV = () => G.S.endsAt ? `<span class="ledwin lclock" id="rgclock"><b class="led num" id="rgtime">${mmss(G.left())}</b></span>` : "";
+  G.render = () => { try { if (view === "host") app.innerHTML = phases.host(); else if (view === "screen") app.innerHTML = phases.tv(); } catch (e) { console.error(e); } };
   app.addEventListener("click", e => {
-    const b = e.target.closest("button"); if (!b || b.disabled || curView !== "host") return;
+    const b = e.target.closest("button"); if (!b || b.disabled || view !== "host") return;
     if (b.dataset.go) return Hub.go(b.dataset.go);
-    const a = b.dataset.mo; if (!a) return;
-    if (a === "ev") { S.ev = b.dataset.id; return commit(); }
-    if (a === "start") return start();
-    if (a === "remove") { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again"; return; } S.players = S.players.filter(p => p.id !== b.dataset.id); S.pair = S.pair.filter(id => id !== b.dataset.id); return commit(); }
-    if (a === "lobby") { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again"; return; } S.phase = "lobby"; S.g = null; return commit(); }
-    if (a === "end") { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again to end"; return; } const r = scoreRows().sort((x, y) => y[1] - x[1]); return finish(r[0] && r[0][1] > (r[1]?.[1] ?? -1) ? r[0][0] : null); }
-    if (a === "skip") { const g = S.g; if (S.ev === "bowl") { const id = g.order[g.turn]; while (!R.frameDone(g.cur, g.frame === S.set.frames - 1)) { g.rolls[id].push(0); g.cur.push(0); } return bowlThrowSkipDone(); } else { g.shots[g.order[g.turn]].push({x: 9, y: 9, s: 0}); if (++g.turn >= g.order.length) g.turn = 0; g.k = key(); if (g.order.every(p => g.shots[p].length >= S.set.arrows)) return finish(scoreRows().sort((x, y) => y[1] - x[1])[0][0]); return commit(); } }
-    if (a === "again") { if (["duel", "pong"].includes(S.ev) && S.g?.winner) { const ids = S.players.map(p => p.id), w = S.g.winner, loser = S.pair.find(id => id !== w), next = ids.filter(id => id !== w && id !== loser)[0] || loser; S.pair = [w, next]; } return start(); }
+    const a = b.dataset.rg; if (!a) return;
+    if (a === "startOver") { if (G.arm(b, "Tap again to start over")) G.startOver(); return; }
+    if (a === "remove") { if (G.arm(b, "Tap again")) { G.S.players = G.S.players.filter(p => p.id !== b.dataset.id); G.commit(); } return; }
+    phases.act?.(a, b);
   });
-  function bowlThrowSkipDone() { const g = S.g; g.cur = []; g.standing = ALL; g.k = key(); if (++g.turn >= g.order.length) { g.turn = 0; if (++g.frame >= S.set.frames) return finish(scoreRows().sort((x, y) => y[1] - x[1])[0][0]); } commit(); }
-  app.addEventListener("change", e => { if (curView !== "host") return; const t = e.target; if (t.dataset.set) { S.set[t.dataset.set] = +t.value; commit(); } if (t.dataset.pair) { const p = [S.pair[0] || S.players[0]?.id, S.pair[1] || S.players[1]?.id]; p[+t.dataset.pair] = t.value; if (p[0] === p[1]) p[1 - t.dataset.pair] = S.players.find(x => x.id !== t.value)?.id; S.pair = p; commit(); } });
-  /* ---------- TV: one canvas, drawn every frame from the shared state ---------- */
-  let cv, cx, seen = {}, W = 0, H = 0;
-  const C = {ink: "#141415", panel: "#19191b", line: "#3a3a3e", ice: "#ededed", mist: "#a1a1a6", dim: "#9c9ca2", cyan: "#86a8ff", blue: "#2b62f0", gold: "#e0b454", good: "#4cc38a", bad: "#ee5d61", tb: "#e8925a"};
+  app.addEventListener("change", e => { const t = e.target; if (view !== "host" || !t.dataset.rgset) return; G.S[t.dataset.rgset] = +t.value; G.commit(); });
+  setInterval(() => { if (!view) return; const el = $("#rgtime"); if (el) el.textContent = mmss(G.left()); $("#rgclock")?.classList.toggle("low", G.S.endsAt && G.left() <= 5000); if (view === "host") onTick?.(); }, 200);
+  G.api = {
+    show(v) { view = v; lastPhase = null; if (v === "host" && !bank.length) fetch(data).then(r => r.json()).then(r => { bank = r; G.render(); }).catch(() => toast("Couldn't load the questions.")); G.render(); },
+    hide() { view = ""; app.innerHTML = ""; FX.stopConfetti(); },
+    render: () => G.render(), get S() { return G.S; },
+    seats: () => G.S.players.map(p => ({id: p.id, name: p.name})), lobby: () => G.S.phase === "lobby",
+    addSeat: name => { if (G.S.players.length >= 24) return null; const p = {id: uid(), name, score: 0}; G.S.players.push(p); G.commit(); return p.id; },
+    clock: () => G.S.endsAt && G.left() > 0 ? {key: slot + G.S.k, left: G.left()} : null, timedOut: () => false, resume: () => !["lobby", "over"].includes(G.S.phase)
+  };
+  G.ready = () => bank.length > 0;
+  return G;
+}
+/* ================= Ballpark: a question with a number for an answer; everyone guesses on their phone, closest wins ================= */
+const BallparkRules = {
+  // 3, 2 and 1 points for the three closest (a tie shares the place); spot on earns 2 more. For big numbers, within half a percent is spot on.
+  score(answer, guesses) {
+    const ids = Object.keys(guesses), dist = id => Math.abs(guesses[id] - answer), places = [...new Set(ids.map(dist))].sort((a, b) => a - b), out = {};
+    for (const id of ids) { const place = places.indexOf(dist(id)), spot = dist(id) === 0 || (Math.abs(answer) >= 10000 && dist(id) <= Math.abs(answer) * .005); out[id] = Math.max(0, 3 - place) + (spot ? 2 : 0); }
+    return out;
+  },
+  parse(v) { const n = Number(String(v ?? "").replace(/[\s,]/g, "")); return String(v ?? "").trim() && Number.isFinite(n) && Math.abs(n) < 1e12 ? n : null; }
+};
+window.BP = (() => {
+  const R = BallparkRules, fmtN = n => G.S.q?.u === "year" ? String(Math.round(n)) : Number(n).toLocaleString(undefined, {maximumFractionDigits: 3}); // years read 1492, not 1,492
+  const G = roundGame({slot: "bp", title: "Ballpark", data: "bp.json", fresh: () => ({q: null, ans: {}, res: null}), onTick: () => { const S = G.S; if (S.phase === "ask" && now() > S.endsAt + 800) reveal(); },
+    phases: {host, tv, act(a) { if (a === "start") start(); if (a === "reveal") reveal(); if (a === "next") next(); }}});
+  function ask() { const S = G.S, r = G.draw(); S.q = {q: r[0], a: +r[1], u: r[2] || ""}; S.ans = {}; S.res = null; S.phase = "ask"; G.timer(S.sec); G.commit(); }
+  function start() { if (!G.S.players.length) return toast("Players join from their phones first."); if (!G.ready()) return toast("Questions are still loading."); G.S.players.forEach(p => p.score = 0); G.S.round = 1; ask(); }
+  function reveal() { const S = G.S; if (S.phase !== "ask") return; S.res = R.score(S.q.a, S.ans); for (const p of S.players) p.score += S.res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); }
+  function next() { const S = G.S; if (S.round >= S.rounds) { S.phase = "over"; S.endsAt = 0; return G.commit(); } S.round++; ask(); }
+  function host() {
+    const S = G.S, top = () => [...S.players].sort((a, b) => b.score - a.score)[0];
+    if (S.phase === "lobby") return G.frame(S.players.length ? "When everyone's in, click <b>Start Ballpark</b>." : "Players go to the player link on their phones and type the code on the TV.", `<h3>Ballpark</h3><p class="note">A question with a number for an answer. Everyone types a guess on their phone. The closest three score 3, 2 and 1, and spot on scores 2 more.</p>${G.settings()}<button class="big-cta" data-rg="start" ${S.players.length ? "" : "disabled"}>${S.players.length ? "Start Ballpark" : "Waiting for players"}</button>`, `<h3>Players <small>${S.players.length} joined</small></h3>${G.players()}`);
+    if (S.phase === "ask") return G.frame("Read the question out loud. It reveals by itself when everyone's in or the clock runs out.", `<div class="qcard"><p class="q">${esc(S.q.q)}</p><p class="a"><span>Answer</span><b>${fmtN(S.q.a)} ${esc(S.q.u)}</b></p></div>${G.dots(Object.keys(S.ans))}<button class="big-cta" data-rg="reveal">Reveal now</button>`, G.board());
+    if (S.phase === "reveal") return G.frame("Read out the answer and who was closest, then go on.", `<h3>${fmtN(S.q.a)} ${esc(S.q.u)}</h3><table class="ptable"><thead><tr><th>Player</th><th class="n">Guess</th><th class="n">Off by</th></tr></thead><tbody>${Object.entries(S.ans).sort((a, b) => Math.abs(a[1] - S.q.a) - Math.abs(b[1] - S.q.a)).map(([id, g]) => `<tr><td>${esc(G.nm(id))}</td><td class="n">${fmtN(g)}</td><td class="n">${fmtN(Math.abs(g - S.q.a))}</td></tr>`).join("")}</tbody></table><button class="big-cta" data-rg="next">${S.round >= S.rounds ? "See the final scores" : "Next question"}</button>`, G.board(S.res));
+    return G.frame(`<b>${esc(top()?.name || "")}</b> wins. Play again, or pick another game.`, `<h3>${esc(top()?.name || "")} wins</h3><button class="big-cta" data-rg="start">Play again</button>`, G.board());
+  }
   function tv() {
-    const ev = MO_EVENTS[S.ev], top = S.phase === "lobby" ? `<div class="hero"><div class="kicker">Motion Cup</div><div class="huge">${esc(ev.name)}</div><div class="sub">${esc(ev.how)}</div><div class="sub"><b>${S.players.length}</b> ${S.players.length === 1 ? "player" : "players"} joined: ${S.players.map(p => esc(p.name)).join(", ") || "scan the code to join"}</div></div>`
-      : `<div class="mo-top"><span class="kicker">Motion Cup · ${esc(ev.name)}</span><span id="mo-line"></span></div><canvas id="mo-cv" aria-label="${esc(ev.name)}"></canvas><div class="mo-board" id="mo-board"></div>`;
-    const ch = S.phase !== lastPhase; lastPhase = S.phase;
-    app.innerHTML = `<div class="scr"><div class="substage ${ch ? "enter" : ""}">${top}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`;
-    cv = $("#mo-cv"); cx = cv?.getContext("2d"); board();
-    if (ch && S.phase === "over") FX.confetti(); else if (ch) FX.stopConfetti();
-    if (cv && !raf) raf = requestAnimationFrame(draw);
+    const S = G.S, head = t => `<div class="subtop"><div class="kicker">${t}</div>${G.clockTV()}<div class="kicker">${S.phase === "ask" ? G.dots(Object.keys(S.ans)) : ""}</div></div>`;
+    if (S.phase === "lobby") return G.tvFrame(`<div class="hero"><div class="kicker">Closest guess wins</div><div class="huge">Ball<span class="lit-cyan">park</span></div><div class="sub">${S.players.length ? `<b>${S.players.length}</b> joined: ${S.players.map(p => esc(p.name)).join(", ")}` : "Join on your phone"}</div></div>`);
+    if (S.phase === "ask") return G.tvFrame(`<div class="subq">${esc(S.q.q)}</div><div class="sub center">Type your guess on your phone${S.q.u ? ` (${esc(S.q.u)})` : ""}</div>`, head(`Question ${S.round} of ${S.rounds}`));
+    if (S.phase === "reveal") { const g = Object.entries(S.ans), vals = g.map(x => x[1]).concat(S.q.a), lo = Math.min(...vals), hi = Math.max(...vals), at = v => hi === lo ? 50 : 6 + (v - lo) / (hi - lo) * 88;
+      return G.tvFrame(`<div class="subq">${esc(S.q.q)}</div><div class="bpline"><i class="bpans" style="left:${at(S.q.a)}%"><b>${fmtN(S.q.a)}</b></i>${g.sort((a, b) => a[1] - b[1]).map(([id, v], i) => `<i class="bpg ${S.res[id] ? "pts" : ""}" style="left:${at(v)}%;--row:${i % 3}"><b>${esc(G.nm(id))}</b><span>${fmtN(v)}${S.res[id] ? ` · +${S.res[id]}` : ""}</span></i>`).join("")}</div>`, head(`Question ${S.round} of ${S.rounds}`)); }
+    const top = [...S.players].sort((a, b) => b.score - a.score);
+    return G.tvFrame(`<div class="hero"><div class="kicker">Ballpark champion</div><div class="huge lit-gold">${esc(top[0]?.name || "")}</div><div class="sub">${top.map(p => `${esc(p.name)} ${p.score}`).join(" · ")}</div></div>`);
   }
-  function board() {
-    const b = $("#mo-board"), l = $("#mo-line"); if (!b) return; const g = S.g;
-    b.innerHTML = scoreRows().map(r => `<div class="${(["bowl", "arch"].includes(S.ev) && g.order[g.turn] === r[0] && S.phase === "play") ? "on" : ""}"><b>${esc(nm(r[0]))}</b><span class="num">${r[1]}</span></div>`).join("");
-    if (l) l.innerHTML = S.phase === "over" ? `<b class="lit-gold">${esc(g?.winner ? nm(g.winner) + " wins" : "It's a draw")}</b>`
-      : S.ev === "bowl" ? `Frame ${g.frame + 1} of ${S.set.frames} · <b class="lit-cyan">${esc(nm(g.order[g.turn]))}</b>`
-      : S.ev === "arch" ? `Wind ${g.wind > 0 ? "→" : g.wind < 0 ? "←" : ""} ${Math.abs(Math.round(g.wind * 20))} · <b class="lit-cyan">${esc(nm(g.order[g.turn]))}</b>`
-      : `<b class="lit-cyan">${esc(nm(g.a))}</b> vs <b class="lit-cyan">${esc(nm(g.b))}</b>`;
+  return {...G.api,
+    card(id) { const S = G.S, w = (h, p) => ({t: "wait", h, p});
+      if (S.phase === "lobby") return w("You're in", "Ballpark starts soon.");
+      if (S.phase === "ask") return {t: "num", k: S.k, q: S.q.q, unit: S.q.u, done: S.ans[id] != null, left: G.left()};
+      if (S.phase === "reveal") return w(`Answer: ${fmtN(S.q.a)} ${S.q.u}`, S.ans[id] == null ? "You didn't guess." : `You said ${fmtN(S.ans[id])}. ${S.res[id] ? `+${S.res[id]} points.` : "No points this time."}`);
+      return w("Game over", "Look at the TV."); },
+    input(id, m) { const S = G.S; if (G.view !== "host" || S.phase !== "ask" || m.k !== S.k || S.ans[id] != null || !G.P(id)) return; const n = R.parse(m.text); if (n == null) return; S.ans[id] = n; if (S.players.every(p => S.ans[p.id] != null)) return reveal(); G.commit(); }
+  };
+})();
+/* ================= Word Bluff: a rare real word; everyone writes a fake meaning, then everyone hunts for the real one ================= */
+const BluffRules = {
+  norm: s => String(s || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim(),
+  knew: (real, fakes) => Object.keys(fakes).filter(id => BluffRules.norm(fakes[id]) === BluffRules.norm(real)),
+  // The real meaning plus each different fake, shuffled. Identical fakes merge (both authors score); a "fake" that is the real meaning is left out.
+  options(real, fakes, rnd) {
+    const out = [{text: real, by: null}], R = BluffRules.norm(real);
+    for (const [id, text] of Object.entries(fakes)) { const n = BluffRules.norm(text); if (!n || n === R) continue; const same = out.find(o => o.by && BluffRules.norm(o.text) === n); if (same) same.by.push(id); else out.push({text, by: [id]}); }
+    for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+    return out;
+  },
+  // 2 for picking the real one, 1 to each author for every friend their fake fooled, 2 for writing the real meaning without being told.
+  score(opts, votes, knew) {
+    const pts = {}, add = (id, n) => pts[id] = (pts[id] || 0) + n; knew.forEach(id => add(id, 2));
+    for (const [voter, i] of Object.entries(votes)) { const o = opts[i]; if (!o || o.by?.includes(voter)) continue; if (!o.by) add(voter, 2); else o.by.forEach(a => add(a, 1)); }
+    return pts;
   }
-  function size() { if (!cv) return; const r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); if (cv.width !== Math.round(r.width * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); } W = cv.width; H = cv.height; cx.setTransform(1, 0, 0, 1, 0, 0); }
-  const ease = k => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3);
-  function sfx(tag, f) { if (seen[tag]) return; seen[tag] = 1; if (AU.on) f(); }
-  function draw() {
-    raf = 0; if (curView !== "screen" || !cv?.isConnected || S.phase === "lobby") return; size(); cx.clearRect(0, 0, W, H);
-    try { ({bowl: drawBowl, arch: drawArch, duel: drawDuel, pong: drawPong})[S.ev](); } catch (e) { console.error(e); }
-    raf = requestAnimationFrame(draw);
+};
+window.WB = (() => {
+  const R = BluffRules, VOTE_SEC = 30;
+  const G = roundGame({slot: "wb", title: "Word Bluff", data: "words.json", fresh: k => ({sec: k?.sec || 60, word: null, fakes: {}, opts: [], votes: {}, knew: [], res: null}), onTick: () => { const S = G.S; if ((S.phase === "write" || S.phase === "vote") && now() > S.endsAt + 800) advance(); },
+    phases: {host, tv, act(a) { if (a === "start") start(); if (a === "advance") advance(); if (a === "next") next(); }}});
+  const writers = () => G.S.players.filter(p => G.S.fakes[p.id] != null).map(p => p.id), voters = () => G.S.players.filter(p => !G.S.knew.includes(p.id));
+  function write() { const S = G.S, r = G.draw(); Object.assign(S, {word: {w: r[0], d: r[1]}, fakes: {}, opts: [], votes: {}, knew: [], res: null, phase: "write"}); G.timer(S.sec); G.commit(); }
+  function start() { if (G.S.players.length < 2) return toast("Word Bluff needs at least two players."); if (!G.ready()) return toast("Words are still loading."); G.S.players.forEach(p => p.score = 0); G.S.round = 1; write(); }
+  function advance() { const S = G.S;
+    if (S.phase === "write") { S.knew = R.knew(S.word.d, S.fakes); S.opts = R.options(S.word.d, S.fakes, Math.random); S.phase = "vote"; G.timer(VOTE_SEC); return G.commit(); }
+    if (S.phase === "vote") { S.res = R.score(S.opts, S.votes, S.knew); for (const p of S.players) p.score += S.res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); } }
+  function next() { const S = G.S; if (S.round >= S.rounds) { S.phase = "over"; S.endsAt = 0; return G.commit(); } S.round++; write(); }
+  const optText = o => o.by ? o.by.map(G.nm).join(" and ") : "The real meaning";
+  function host() {
+    const S = G.S, top = [...S.players].sort((a, b) => b.score - a.score)[0];
+    if (S.phase === "lobby") return G.frame(S.players.length > 1 ? "When everyone's in, click <b>Start Word Bluff</b>." : "Players go to the player link on their phones and type the code on the TV.", `<h3>Word Bluff</h3><p class="note">The TV shows a rare real word. Everyone writes a believable fake meaning on their phone. Then everyone votes for the one they think is real. 2 points for finding it, 1 for every friend your fake fools.</p>${G.settings()}<button class="big-cta" data-rg="start" ${S.players.length > 1 ? "" : "disabled"}>${S.players.length > 1 ? "Start Word Bluff" : "Needs two players"}</button>`, `<h3>Players <small>${S.players.length} joined</small></h3>${G.players()}`);
+    if (S.phase === "write") return G.frame("Read the word out loud. Everyone writes a fake meaning on their phone.", `<div class="qcard"><p class="q">${esc(S.word.w)}</p><p class="a"><span>Real meaning</span><b>${esc(S.word.d)}</b></p></div>${G.dots(writers())}<button class="big-cta" data-rg="advance">Move on to voting</button>`, G.board());
+    if (S.phase === "vote") return G.frame("Read every meaning out loud. Everyone votes on their phone for the real one.", `<h3>${esc(S.word.w)}</h3><ol class="wbopts">${S.opts.map(o => `<li>${esc(o.text)} <small>${esc(optText(o))}</small></li>`).join("")}</ol>${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="advance">Show the answer</button>`, G.board());
+    if (S.phase === "reveal") return G.frame("Read out who fooled whom, then go on.", `<h3>${esc(S.word.w)}: ${esc(S.word.d)}</h3>${S.knew.length ? `<p class="note">${S.knew.map(G.nm).map(esc).join(", ")} knew it already (+2).</p>` : ""}<button class="big-cta" data-rg="next">${S.round >= S.rounds ? "See the final scores" : "Next word"}</button>`, G.board(S.res));
+    return G.frame(`<b>${esc(top?.name || "")}</b> wins. Play again, or pick another game.`, `<h3>${esc(top?.name || "")} wins</h3><button class="big-cta" data-rg="start">Play again</button>`, G.board());
   }
-  function drawBowl() {
-    const g = S.g, L = g.last, t = L ? (now() - L.at) / 1000 : 9, lw = Math.min(W * .5, H * .95);
-    const X = (x, y) => W / 2 + x * lw / 2 * (1 - y * .55), Y = y => H * .94 - y * H * .78;  // a lane in perspective, far end at the top
-    cx.fillStyle = "#2a2622"; cx.beginPath(); cx.moveTo(X(-1.1, 0), Y(0)); cx.lineTo(X(1.1, 0), Y(0)); cx.lineTo(X(1.1, 1.25), Y(1.25)); cx.lineTo(X(-1.1, 1.25), Y(1.25)); cx.fill();
-    cx.fillStyle = "#c9a26a"; cx.beginPath(); cx.moveTo(X(-.9, 0), Y(0)); cx.lineTo(X(.9, 0), Y(0)); cx.lineTo(X(.9, 1.25), Y(1.25)); cx.lineTo(X(-.9, 1.25), Y(1.25)); cx.fill();
-    cx.strokeStyle = "#0003"; cx.lineWidth = 1; for (let i = -8; i <= 8; i += 2) { cx.beginPath(); cx.moveTo(X(i / 10, 0), Y(0)); cx.lineTo(X(i / 10, 1.25), Y(1.25)); cx.stroke(); }
-    cx.fillStyle = "#2b62f0aa"; for (const a of [-.4, -.2, 0, .2, .4]) { const y = .3; cx.beginPath(); cx.moveTo(X(a, y + .03), Y(y + .03)); cx.lineTo(X(a - .03, y), Y(y)); cx.lineTo(X(a + .03, y), Y(y)); cx.fill(); }
-    const roll = L && t < 3.4, k = roll ? ease(t / 2.2) : 1, up = roll ? (L.before || ALL) : g.standing;
-    const fallen = p => L && roll && L.down.includes(p) && t > 1.9 + .06 * p;
-    for (const p of [...up].sort((a, b) => R.PINS[b][1] - R.PINS[a][1])) {
-      const [px, py] = R.PINS[p], x = X(px, py), y = Y(py), s = lw * .045 * (1 - py * .45), f = fallen(p) ? Math.min(1, (t - 1.9 - .06 * p) * 3) : 0;
-      cx.save(); cx.translate(x, y); cx.rotate(f * (px >= 0 ? 1.3 : -1.3)); cx.globalAlpha = 1 - f * .6;
-      cx.fillStyle = "#f4f4f2"; cx.beginPath(); cx.ellipse(0, -s * 1.6, s * .55, s * 1.6, 0, 0, Math.PI * 2); cx.fill(); cx.fillStyle = C.bad; cx.fillRect(-s * .5, -s * 2.4, s, s * .25); cx.restore();
-    }
-    if (roll) { const path = L.path, i = Math.min(path.length - 1, Math.floor(k * (path.length - 1))), [bx, by] = path[i], r = lw * .07 * (1 - by * .5);
-      cx.fillStyle = "#0006"; cx.beginPath(); cx.ellipse(X(bx, by), Y(by) + r * .7, r, r * .35, 0, 0, Math.PI * 2); cx.fill();
-      const gr = cx.createRadialGradient(X(bx, by) - r * .3, Y(by) - r * .3, r * .1, X(bx, by), Y(by), r); gr.addColorStop(0, "#6d8cff"); gr.addColorStop(1, "#1a2c7a"); cx.fillStyle = gr; cx.beginPath(); cx.arc(X(bx, by), Y(by), r, 0, Math.PI * 2); cx.fill();
-      if (k > .82) sfx("roll" + L.at, () => SFX.thump()); }
-    if (L && t > 2.2 && t < 3.6) { const n = L.down.length, txt = L.gutter ? "Gutter" : n === (L.before || ALL).length && (L.before || ALL).length === 10 ? "Strike" : n === (L.before || ALL).length ? "Spare" : `${n} down`;
-      cx.font = `600 ${Math.round(H * .09)}px "Instrument Sans"`; cx.textAlign = "center"; cx.fillStyle = n === (L.before || ALL).length && !L.gutter ? C.gold : C.ice; cx.fillText(txt, W / 2, H * .5);
-      sfx("res" + L.at, () => n >= 9 ? SFX.bank() : n ? SFX.correct(Math.min(6, n)) : SFX.strike()); }
+  function tv() {
+    const S = G.S, head = (t, ids) => `<div class="subtop"><div class="kicker">${t}</div>${G.clockTV()}<div class="kicker">${ids ? G.dots(ids) : ""}</div></div>`;
+    if (S.phase === "lobby") return G.tvFrame(`<div class="hero"><div class="kicker">Fake it till they believe it</div><div class="huge">Word <span class="lit-cyan">Bluff</span></div><div class="sub">${S.players.length ? `<b>${S.players.length}</b> joined: ${S.players.map(p => esc(p.name)).join(", ")}` : "Join on your phone"}</div></div>`);
+    if (S.phase === "write") return G.tvFrame(`<div class="hero"><div class="huge">${esc(S.word.w)}</div><div class="sub">What does it mean? Write a fake meaning on your phone that sounds real.</div></div>`, head(`Word ${S.round} of ${S.rounds}`, writers()));
+    if (S.phase === "vote") return G.tvFrame(`<div class="wbword">${esc(S.word.w)}</div><ol class="wbtv">${S.opts.map(o => `<li>${esc(o.text)}</li>`).join("")}</ol><div class="sub center">Vote on your phone for the real meaning</div>`, head(`Word ${S.round} of ${S.rounds}`, Object.keys(S.votes)));
+    if (S.phase === "reveal") return G.tvFrame(`<div class="wbword">${esc(S.word.w)}</div><ol class="wbtv rev">${S.opts.map((o, i) => { const who = Object.entries(S.votes).filter(([, v]) => v === i).map(([id]) => G.nm(id)); return `<li class="${o.by ? "" : "real"}">${esc(o.text)}<small>${o.by ? `Fake by ${esc(optText(o))}` : "The real meaning"}${who.length ? ` · picked by ${who.map(esc).join(", ")}` : ""}</small></li>`; }).join("")}</ol>`, head(`Word ${S.round} of ${S.rounds}`));
+    const top = [...S.players].sort((a, b) => b.score - a.score);
+    return G.tvFrame(`<div class="hero"><div class="kicker">Best bluffer</div><div class="huge lit-gold">${esc(top[0]?.name || "")}</div><div class="sub">${top.map(p => `${esc(p.name)} ${p.score}`).join(" · ")}</div></div>`);
   }
-  function drawArch() {
-    const g = S.g, L = g.last, r = Math.min(W, H) * .38, cx0 = W / 2, cy0 = H * .5;
-    const rings = [["#f4f4f2", "#cfcfcb"], ["#2a2a2e", "#3a3a3e"], [C.blue, "#4a7cff"], [C.bad, "#ff8a8d"], [C.gold, "#ffd98a"]];
-    for (let i = 10; i >= 1; i--) { cx.fillStyle = rings[Math.floor((10 - i) / 2)][i % 2]; cx.beginPath(); cx.arc(cx0, cy0, r * i / 10, 0, Math.PI * 2); cx.fill(); }
-    cx.strokeStyle = "#0004"; cx.lineWidth = 1; for (let i = 1; i <= 10; i++) { cx.beginPath(); cx.arc(cx0, cy0, r * i / 10, 0, Math.PI * 2); cx.stroke(); }
-    const t = L ? (now() - L.at) / 1000 : 9;
-    for (const id of g.order) g.shots[id].forEach((s, i) => { if (s.x > 5 || (L && s === g.shots[L.by].at(-1) && L.by === id && t < .9)) return; const x = cx0 + s.x * r, y = cy0 + s.y * r; cx.fillStyle = id === L?.by && i === g.shots[id].length - 1 ? C.cyan : "#141415"; cx.beginPath(); cx.arc(x, y, r * .03, 0, Math.PI * 2); cx.fill(); cx.strokeStyle = C.ice; cx.lineWidth = 2; cx.stroke(); });
-    if (L && t < .9) { const k = ease(t / .9), sx = cx0 + L.x * r * k, sy = cy0 + H * .5 * (1 - k) + L.y * r * k, sz = r * (.2 - .17 * k); cx.strokeStyle = C.ice; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(sx, sy); cx.lineTo(sx, sy + sz); cx.stroke(); }
-    if (L && t >= .9 && t < 2.6) { sfx("hit" + L.at, () => L.s >= 9 ? SFX.bank() : L.s ? SFX.ding() : SFX.strike()); cx.font = `600 ${Math.round(H * .1)}px "Instrument Sans"`; cx.textAlign = "center"; cx.fillStyle = L.s >= 9 ? C.gold : C.ice; cx.fillText(L.s ? `${L.s}` : "Miss", cx0 + r * 1.6, cy0); }
-    const wd = g.wind; cx.strokeStyle = C.cyan; cx.lineWidth = 4; cx.beginPath(); cx.moveTo(cx0 - r * 1.6, H * .12); cx.lineTo(cx0 - r * 1.6 + wd * r, H * .12); cx.stroke(); cx.fillStyle = C.mist; cx.font = `500 ${Math.round(H * .035)}px "Instrument Sans"`; cx.textAlign = "center"; cx.fillText("Wind", cx0 - r * 1.6 + wd * r / 2, H * .08);
-  }
-  function drawDuel() {
-    const g = S.g, L = g.last, t = L ? (now() - L.at) / 1000 : 9, gy = H * .8, push = s => (g.hits[s] / S.set.duelTo) * W * .18;
-    cx.fillStyle = C.panel; cx.fillRect(W * .12, gy, W * .76, H * .05); cx.fillStyle = C.line; cx.fillRect(W * .12, gy, W * .76, 3);
-    const fig = (x, dir, col, hit, swing) => { const h = H * .34, rk = hit ? Math.sin(Math.min(1, t * 3) * Math.PI) * .25 * -dir : 0; cx.save(); cx.translate(x, gy); cx.rotate(rk);
-      cx.strokeStyle = col; cx.lineWidth = H * .018; cx.lineCap = "round"; cx.beginPath(); cx.moveTo(0, 0); cx.lineTo(0, -h * .6); cx.stroke(); cx.beginPath(); cx.arc(0, -h * .72, h * .1, 0, Math.PI * 2); cx.fillStyle = col; cx.fill();
-      const a = swing ? -.2 : -1.1; cx.strokeStyle = C.ice; cx.lineWidth = H * .01; cx.beginPath(); cx.moveTo(dir * h * .08, -h * .45); cx.lineTo(dir * h * .08 + dir * Math.cos(a) * h * .55, -h * .45 + Math.sin(a) * h * .55); cx.stroke(); cx.restore(); };
-    const res = g.st === "result" && L, xa = W * .36 - push("b"), xb = W * .64 + push("a");
-    fig(xa, 1, C.cyan, res && L.w === "b", res && L.w === "a"); fig(xb, -1, C.tb, res && L.w === "a", res && L.w === "b");
-    cx.textAlign = "center"; cx.font = `600 ${Math.round(H * .045)}px "Instrument Sans"`; cx.fillStyle = C.cyan; cx.fillText(nm(g.a), xa, gy + H * .12); cx.fillStyle = C.tb; cx.fillText(nm(g.b), xb, gy + H * .12);
-    cx.font = `600 ${Math.round(H * .14)}px "Instrument Sans"`; cx.fillStyle = C.ice;
-    if (g.st === "ready") cx.fillText("Ready", W / 2, H * .3);
-    if (g.st === "cue") { sfx("cue" + g.k, () => SFX.beep?.(3)); cx.fillStyle = C.gold; cx.font = `600 ${Math.round(H * .3)}px "Instrument Sans"`; cx.fillText({left: "←", right: "→", up: "↑"}[g.cue], W / 2, H * .38); }
-    if (res && t < 2.4) { sfx("duel" + L.at, () => L.w ? SFX.strike() : SFX.whoosh()); cx.font = `600 ${Math.round(H * .08)}px "Instrument Sans"`; cx.fillStyle = L.w ? C.gold : C.mist;
-      const why = s => L[s]?.foul ? "swung too early" : !L[s] ? "didn't swing" : L[s].dir !== L.cue ? "swung the wrong way" : `${L[s].rt} ms`;
-      cx.fillText(L.w ? `${nm(g[L.w])} lands it` : "Nobody lands it", W / 2, H * .22); cx.font = `500 ${Math.round(H * .04)}px "Instrument Sans"`; cx.fillStyle = C.mist; cx.fillText(`${nm(g.a)}: ${why("a")}  ·  ${nm(g.b)}: ${why("b")}`, W / 2, H * .3); }
-  }
-  // Table tennis in 3D: a camera behind player one looks down the table. World units are metres; the table is 2.74 long, 1.525 wide, 0.76 high.
-  function drawPong() {
-    const g = S.g, T = now(), TL = 2.74, TW = 1.525, TH = .76, f = H * 1.7, p = .45, cam = {x: 0, y: 2.4, z: -3.6}, cp = Math.cos(p), sp = Math.sin(p);
-    const pr = (x, y, z) => { const dy = y - cam.y, dz = z - cam.z, yc = dy * cp + dz * sp, zc = dz * cp - dy * sp; return [W / 2 + (x - cam.x) * f / zc, H * .67 - yc * f / zc, f / zc]; };
-    const poly = (pts, fill, stroke, lw) => { cx.beginPath(); pts.forEach((q, i) => { const [a, b] = pr(...q); i ? cx.lineTo(a, b) : cx.moveTo(a, b); }); cx.closePath(); if (fill) { cx.fillStyle = fill; cx.fill(); } if (stroke) { cx.strokeStyle = stroke; cx.lineWidth = lw || 2; cx.stroke(); } };
-    // floor: a lit circle on a dark arena
-    const [fx, fy, fs] = pr(0, 0, TL / 2), gl = cx.createRadialGradient(fx, fy, 0, fx, fy, fs * 4.2); gl.addColorStop(0, "#2a3346"); gl.addColorStop(1, C.ink); cx.fillStyle = gl; cx.fillRect(0, 0, W, H);
-    poly([[-4, 0, -1.6], [4, 0, -1.6], [4, 0, 4.6], [-4, 0, 4.6]], null, "#ffffff10", 1);
-    const ball = g.ball, raw = ball ? (T - ball.t0) / (ball.t1 - ball.t0) : 0, k = ball ? Math.max(0, Math.min(1.15, raw <= 1 ? raw : 1 + Math.max(0, T - ball.t1 - 250) / (ball.t1 - ball.t0))) : 0; // waits at the paddle for a swing that is still travelling
-    const za = -.35, zb = TL + .35, pos = () => { const from = ball.from === "a" ? za : zb, to = ball.from === "a" ? zb : za, z = from + (to - from) * k, x = (ball.y0 + (ball.y1 - ball.y0) * k) * TW * 1.4;
-      const bk = .72, h = k < bk ? .3 * (1 - k / bk) + .42 * Math.sin(Math.PI * k / bk) * .6 : .34 * Math.sin(Math.PI * Math.min(1, (k - bk) / (1 - bk + .3)));  // one bounce on the far side, then up to the paddle
-      return [x, TH + Math.max(0, h), z]; };
-    const behind = ball && (ball.from === "a" ? k > .5 : k < .5); // ball on the far half draws before the net
-    const drawBall = () => { if (!ball) return; const [x, y, z] = pos(), [sx, sy, ss] = pr(x, TH, z), [bx, by, bs] = pr(x, y, z); cx.fillStyle = "#0008"; cx.beginPath(); cx.ellipse(sx, sy, ss * .03, ss * .012, 0, 0, Math.PI * 2); cx.fill();
-      const gr = cx.createRadialGradient(bx - bs * .008, by - bs * .008, bs * .003, bx, by, bs * .022); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "#d9d9d4"); cx.fillStyle = gr; cx.beginPath(); cx.arc(bx, by, Math.max(3, bs * .022), 0, Math.PI * 2); cx.fill(); };
-    const L = g.last, swingOf = s => L?.hit === s && T - L.at < 350 ? Math.sin((T - L.at) / 350 * Math.PI) : 0;
-    // A player: legs, torso, head, and a paddle arm that winds up as the ball comes in, then follows through on the hit.
-    const pose = s => { const age = L?.hit === s ? T - L.at : 1e9; if (age < 500) return age < 160 ? -1 + 2.4 * ease(age / 160) : 1.4 - 1.1 * ease((age - 160) / 340);
-      if (ball && g.hitter === s) return k > .55 ? -Math.min(1, (k - .55) / .4) : .3; return .3 + Math.sin(T / 400) * .05; };
-    let off = null;
-    const player = (s, z, near) => { // the near player is drawn whole on its own layer, then faded, so overlapping limbs don't darken
-      if (near) { off ||= document.createElement("canvas"); if (off.width !== W || off.height !== H) { off.width = W; off.height = H; } const real = cx; cx = off.getContext("2d"); cx.clearRect(0, 0, W, H); try { body(s, z, near); } finally { cx = real; } cx.globalAlpha = .5; cx.drawImage(off, 0, 0); cx.globalAlpha = 1; }
-      else body(s, z, near);
-    };
-    const body = (s, z, near) => {
-      const col = s === "a" ? C.cyan : C.tb, dark = s === "a" ? "#4f6fc4" : "#b8653a", dz = near ? 1 : -1, side = near ? 1 : -1;
-      const x = (near ? -.7 : 0) + (ball && g.hitter === s ? Math.max(-.5, Math.min(.5, pos()[0])) * .7 : 0), bob = Math.sin(T / 260 + (near ? 0 : 2)) * .012, a = pose(s);
-      const J = (dx, y, dzz = 0) => pr(x + dx, y + bob, z + dzz * dz), seg = (p, q, w, c) => { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); cx.moveTo(p[0], p[1]); cx.lineTo(q[0], q[1]); cx.stroke(); };
-      const sc = J(0, 1)[2]; cx.lineCap = "round"; cx.lineJoin = "round";
-      // shadow
-      const [shx, shy] = pr(x, 0, z); cx.fillStyle = "#0006"; cx.beginPath(); cx.ellipse(shx, shy, sc * .3, sc * .07, 0, 0, Math.PI * 2); cx.fill();
-      // legs, knees bent a little toward the table
-      for (const lx of [-.13, .13]) { const hip = J(lx * .6, .92), knee = J(lx * .9, .5, .08), foot = J(lx, .02, .02); seg(hip, knee, sc * .085, dark); seg(knee, foot, sc * .075, dark); const [fx2, fy2] = foot; cx.fillStyle = "#e6e6e3"; cx.beginPath(); cx.ellipse(fx2, fy2, sc * .06, sc * .03, 0, 0, Math.PI * 2); cx.fill(); }
-      // torso: a rounded block from hips to shoulders, shaded on one side
-      const hipL = J(-.15, .92), hipR = J(.15, .92), shL = J(-.21, 1.4), shR = J(.21, 1.4);
-      const tg = cx.createLinearGradient(shL[0], 0, shR[0], 0); tg.addColorStop(0, near ? dark : col); tg.addColorStop(1, near ? col : dark); cx.fillStyle = tg;
-      cx.beginPath(); cx.moveTo(hipL[0], hipL[1]); cx.lineTo(shL[0], shL[1]); cx.quadraticCurveTo((shL[0] + shR[0]) / 2, shL[1] - sc * .06, shR[0], shR[1]); cx.lineTo(hipR[0], hipR[1]); cx.closePath(); cx.fill();
-      // free arm
-      seg(J(-.2 * side, 1.38), J(-.3 * side, 1.08, .12), sc * .06, dark);
-      // head and neck
-      const neck = J(0, 1.47), head = J(0, 1.62); seg(neck, J(0, 1.4), sc * .06, "#cfcfcb");
-      const hg = cx.createRadialGradient(head[0] - sc * .03, head[1] - sc * .03, sc * .01, head[0], head[1], sc * .11); hg.addColorStop(0, "#f4f4f2"); hg.addColorStop(1, "#b9b9b4"); cx.fillStyle = hg; cx.beginPath(); cx.arc(head[0], head[1], sc * .1, 0, Math.PI * 2); cx.fill();
-      cx.fillStyle = col; cx.beginPath(); cx.arc(head[0], head[1] - sc * .02, sc * .1, Math.PI, 0); cx.fill(); // a cap in the team colour
-      // paddle arm swings around the shoulder, from behind (-1) to across the body (+1.4)
-      const sh = [.2 * side, 1.38], ang = a * 1.1, hand = [sh[0] + Math.cos(ang) * .42 * side, 1.18 + a * .05, Math.sin(ang) * .42 + .12], elbow = [(sh[0] + hand[0]) / 2 + .06 * side, 1.2, hand[2] * .5];
-      const S0 = J(sh[0], sh[1]), E0 = J(elbow[0], elbow[1], elbow[2]), H0 = J(hand[0], hand[1], hand[2]); seg(S0, E0, sc * .065, col); seg(E0, H0, sc * .055, col);
-      const P0 = J(hand[0] + Math.cos(ang) * .1 * side, hand[1] + .08, hand[2] + Math.sin(ang) * .1); seg(H0, P0, sc * .03, "#7a5a3a");
-      cx.fillStyle = "#c9363b"; cx.beginPath(); cx.ellipse(P0[0], P0[1], sc * .075, sc * .09, ang * side * .6, 0, Math.PI * 2); cx.fill(); cx.strokeStyle = "#0004"; cx.lineWidth = 1.5; cx.stroke();
-      cx.globalAlpha = 1;
-    };
-    player("b", TL + .6, false); // far player first, so the table hides their legs
-    // table: legs, side, top, lines
-    for (const [x, z] of [[-.65, .3], [.65, .3], [-.65, 2.44], [.65, 2.44]]) poly([[x - .03, 0, z], [x + .03, 0, z], [x + .03, TH, z], [x - .03, TH, z]], "#0b0f18");
-    poly([[-TW / 2, TH - .05, 0], [TW / 2, TH - .05, 0], [TW / 2, TH, 0], [-TW / 2, TH, 0]], "#0f2a55");
-    poly([[-TW / 2, TH, 0], [TW / 2, TH, 0], [TW / 2, TH, TL], [-TW / 2, TH, TL]], "#1f4f9e", "#ededed", 3);
-    poly([[0, TH, 0], [0, TH, TL]], null, "#ededed99", 1.5);
-    if (behind) drawBall();
-    poly([[-TW / 2 - .15, TH, TL / 2], [TW / 2 + .15, TH, TL / 2], [TW / 2 + .15, TH + .15, TL / 2], [-TW / 2 - .15, TH + .15, TL / 2]], "#ededed2e", "#ededed", 2);
-    if (!behind) drawBall();
-    player("a", -.6, true);
-    if (ball && k > .7) sfx("bounce" + g.k, () => SFX.flip());
-    cx.textAlign = "center"; cx.fillStyle = C.ice; cx.font = `600 ${Math.round(H * .055)}px "Instrument Sans"`;
-    if (!ball) cx.fillText(`${nm(g[g.serve])} serves: swing to start`, W / 2, H * .1);
-    if (L?.point && T - L.at < 1600) { sfx("pt" + L.at, () => SFX.wrong()); cx.font = `600 ${Math.round(H * .09)}px "Instrument Sans"`; cx.fillStyle = C.gold; cx.fillText(`Point ${nm(g[L.point])}`, W * .66, H * .86); }
-    if (L?.hit && T - L.at < 400) sfx("hit" + L.at, () => SFX.thump());
-    if (L?.q === "perfect" && L.hit && T - L.at < 900) { cx.font = `600 ${Math.round(H * .05)}px "Instrument Sans"`; cx.fillStyle = C.gold; cx.fillText("Perfect", W * .66, H * .86); }
-  }
-  function render() { if (curView === "host") host(); else if (curView === "screen") tv(); }
-  return {
-    show(v) { curView = v; lastPhase = null; seen = {}; render(); },
-    hide() { curView = ""; app.innerHTML = ""; FX.stopConfetti(); },
-    render, get S() { return S; },
-    seats: () => S.players.map(p => ({id: p.id, name: p.name})), lobby: () => S.phase === "lobby",
-    addSeat: name => { if (S.players.length >= 24) return null; const p = {id: uid(), name}; S.players.push(p); commit(); return p.id; }, card, input,
-    clock: () => null, timedOut: () => false, resume: () => S.phase === "play"
+  return {...G.api,
+    card(id) { const S = G.S, w = (h, p) => ({t: "wait", h, p});
+      if (S.phase === "lobby") return w("You're in", "Word Bluff starts soon.");
+      if (S.phase === "write") return {t: "text", k: S.k, h: `Make up a meaning for "${S.word.w}"`, p: "Make it sound real. Short is good.", max: 80, done: S.fakes[id] != null, left: G.left()};
+      if (S.phase === "vote") { if (S.knew.includes(id)) return w("You knew it", "That's the real meaning. +2 points. Sit back while the others vote.");
+        return {t: "choose", k: S.k, h: `Which is the real meaning of "${S.word.w}"?`, opts: S.opts.map((o, i) => [String(i), o.text]).filter((_, i) => !S.opts[i].by?.includes(id)), done: S.votes[id] != null, left: G.left()}; }
+      if (S.phase === "reveal") return w(S.word.d, S.res[id] ? `+${S.res[id]} points this round.` : "No points this round.");
+      return w("Game over", "Look at the TV."); },
+    input(id, m) { const S = G.S; if (G.view !== "host" || m.k !== S.k || !G.P(id)) return;
+      if (S.phase === "write" && S.fakes[id] == null) { const t = String(m.text ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 80); if (!t) return; S.fakes[id] = t; if (S.players.every(p => S.fakes[p.id] != null)) return advance(); return G.commit(); }
+      if (S.phase === "vote" && S.votes[id] == null && !S.knew.includes(id)) { const i = Number(m.pick); if (!Number.isInteger(i) || !S.opts[i] || S.opts[i].by?.includes(id)) return; S.votes[id] = i; if (voters().every(p => S.votes[p.id] != null)) return advance(); G.commit(); } }
   };
 })();
 /* ================= the shell: picks the view, the game, and runs the countdown ================= */
@@ -5634,8 +5385,18 @@ const GAMES = {
   hive: {name: "Hive Mind", mod: () => window.HIVE, how: "Guess the most popular answers before three strikes.", who: "Two teams", phones: "No phone needed"},
   sub: {name: "Low Air", mod: () => window.SUB, how: "Divers answer trivia. Wrong answers cost air. Race to the surface.", who: "2 to 20 players", phones: "One phone, passed around"}
 };
-if (window.MOT) GAMES.mo = {name: "Motion Cup", mod: () => window.MOT, how: "Phones become controllers: bowling, archery, a sword duel and table tennis.", who: "1 to 24 players", phones: "Everyone's phone is the controller"};
+if (window.BP) GAMES.bp = {name: "Ballpark", mod: () => window.BP, how: "A question with a number for an answer. Closest guess wins.", who: "1 to 24 players", phones: "Everyone guesses on their own phone"};
+if (window.WB) GAMES.wb = {name: "Word Bluff", mod: () => window.WB, how: "Write a fake meaning for a rare real word. Fool your friends, find the real one.", who: "2 to 24 players", phones: "Everyone writes and votes on their own phone"};
 if (window.Phones) { GAMES.ll.phones = "Everyone votes on their own phone"; GAMES.sub.phones = "Everyone answers on their own phone"; }
+// A small emblem for each game, drawn in its own colour.
+const ART = {
+  ll: `<svg viewBox="0 0 160 64"><path d="M64 14H42a18 18 0 0 0 0 36h22M96 14h22a18 18 0 0 1 0 36H96M58 32h44" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round"/></svg>`,
+  links: `<svg viewBox="0 0 160 64">${["L", "I", "N", "K"].map((c, i) => `<rect x="${18 + i * 32}" y="${i % 2 ? 22 : 10}" width="26" height="30" rx="5" fill="currentColor" opacity="${i < 2 ? 1 : .35}"/><text x="${31 + i * 32}" y="${(i % 2 ? 22 : 10) + 22}" text-anchor="middle" font-size="18" font-weight="700" fill="#141415">${i < 2 ? c : ""}</text>`).join("")}</svg>`,
+  hive: `<svg viewBox="0 0 160 64">${[[56, 20], [80, 20], [104, 20], [68, 41], [92, 41]].map(([x, y], i) => `<path d="M${x} ${y - 12}l10.4 6v12L${x} ${y + 12}l-10.4-6v-12z" fill="currentColor" opacity="${[1, .55, .3, .75, .45][i]}"/>`).join("")}</svg>`,
+  sub: `<svg viewBox="0 0 160 64">${[[60, 46, 9], [84, 30, 6], [100, 16, 4], [72, 18, 3.5], [110, 40, 3]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="currentColor" stroke-width="3"/>`).join("")}</svg>`,
+  bp: `<svg viewBox="0 0 160 64"><path d="M20 40h120" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/><path d="M52 40v-10M104 40v-10M124 40v-10" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/><path d="M84 46V18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="84" cy="14" r="7" fill="currentColor"/></svg>`,
+  wb: `<svg viewBox="0 0 160 64"><path d="M44 16h52a10 10 0 0 1 10 10v12a10 10 0 0 1-10 10H70l-12 10v-10H44a10 10 0 0 1-10-10V26a10 10 0 0 1 10-10z" fill="currentColor"/><path d="M90 26h28a8 8 0 0 1 8 8v8a8 8 0 0 1-8 8h-4v8l-10-8H90" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".55"/><text x="70" y="38" text-anchor="middle" font-size="18" font-weight="700" fill="#141415">?!</text></svg>`
+};
 window.Hub = (() => {
   const app = $("#app-hub"), LS_PTR = "party-ptr", VIEWS = ["host", "screen", "booth"];
   const url = SITE(); // a copy of this app changes only this link
@@ -5684,8 +5445,8 @@ window.Hub = (() => {
     if (view === "host") {
       app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
         <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, make it full screen, then click it once for sound.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
-        ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for Loosest Link votes and Low Air</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this with their phone camera, or goes to <b>${esc(playShort())}</b> and types <b class="roomcode">${esc(Phones.code())}</b>. The TV shows both. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
-        <h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><b>${g.name}</b><span>${g.how}</span><small>${g.who}</small><small>${g.phones}</small>${on ? `<em>Carry on your game</em>` : `<em>Play</em>`}</button>`; }).join("")}</div></div>`;
+        ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for every game that uses phones</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this with their phone camera, or goes to <b>${esc(playShort())}</b> and types <b class="roomcode">${esc(Phones.code())}</b>. The TV shows both. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
+        <h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="gart" aria-hidden="true">${ART[k] || ""}</span><span class="gbody"><b>${g.name}</b><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div></div>`;
       $("#tvdot").textContent = ""; tvDot();
     } else if (view === "screen") app.innerHTML = `<div class="scr"><div class="substage"><div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">The host is picking a game</div></div></div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`;
     else if (view === "booth") app.innerHTML = `<div class="booth"><div class="bhead"><b>Game Night</b></div><div class="panel"><h2>${ptr.g ? "No phone needed" : "Ready"}</h2><p class="note">${ptr.g ? "This game is played out loud." : "Keep this page open. It changes by itself when the host starts a game."}</p></div></div>`;
