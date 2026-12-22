@@ -2296,6 +2296,97 @@ var qrcode = function() {
     return qrcode;
 }));
 
+/* Decorations for the time of year. A festival shows for a few days around its date; the rest of the year gets its season.
+   Each look: greeting, three colours (the first is dark enough to read as a title), the thing that hangs on the string,
+   and what moves in the background: snow that piles up, fireworks, clouds of powder, or the same thing drifting down or up. */
+(() => {
+"use strict";
+const LOOKS = {
+  winter: ["", ["#1F5F8B", "#BFE3F5", "#FFFFFF"], "flake", "snow"], spring: ["", ["#A02A56", "#FFB7CF", "#F2DF6B"], "flower", "fall"],
+  summer: ["", ["#97470F", "#FFC35C", "#FF9B85"], "sun", "rise"], autumn: ["", ["#97470F", "#E98A3A", "#EFCB57"], "leaf", "fall"],
+  christmas: ["Merry Christmas", ["#B02A2F", "#5FB57F", "#EFCB57"], "bauble", "snow"], newyear: ["Happy New Year", ["#6343C4", "#EFCB57", "#BBA8FF"], "star", "sky"],
+  sankranti: ["Happy Makar Sankranti", ["#B3331D", "#5FD0E3", "#FFC35C"], "kite", "rise"], republic: ["Happy Republic Day", ["#A84300", "#FFA64D", "#5FB57F"], "pennant", "fall"],
+  valentine: ["Happy Valentine's Day", ["#A02A56", "#FF8FBB", "#FFFFFF"], "heart", "rise"], holi: ["Happy Holi", ["#A3238E", "#5FD0E3", "#FFC35C"], "splash", "powder"],
+  eid: ["Eid Mubarak", ["#126445", "#EFCB57", "#BFE3F5"], "moon", "rise"], july4: ["Happy Fourth of July", ["#2050C8", "#FFFFFF", "#E2686C"], "star", "sky"],
+  independence: ["Happy Independence Day", ["#126445", "#FFA64D", "#FFFFFF"], "pennant", "rise"], rakhi: ["Happy Raksha Bandhan", ["#A02A56", "#FFC35C", "#FF8FBB"], "rakhi", "fall"],
+  ganesh: ["Happy Ganesh Chaturthi", ["#B3331D", "#FFC35C", "#FF9B4A"], "flower", "fall"], navratri: ["Happy Navratri", ["#6343C4", "#FF8FBB", "#FFC35C"], "sticks", "fall"],
+  dussehra: ["Happy Dussehra", ["#A84300", "#FFC35C", "#FF9B4A"], "flower", "fall"], halloween: ["Happy Halloween", ["#6343C4", "#FF9B4A", "#FFC35C"], "pumpkin", "rise"],
+  diwali: ["Happy Diwali", ["#A02A56", "#FFC35C", "#FF9B4A"], "diya", "sky"], thanks: ["Happy Thanksgiving", ["#97470F", "#EFCB57", "#E98A3A"], "leaf", "fall"]
+};
+// [look, days before, days after, dates]. The nearest festival wins when two are close together.
+// shortcut: moon-based festivals are listed to 2031, since browsers have no Hindu lunar calendar. Add more years here, or those weeks just show the season.
+const FESTIVALS = [
+  ["christmas", 24, 2, "12-25"], ["newyear", 4, 2, "01-01"], ["sankranti", 2, 1, "01-14"], ["republic", 2, 0, "01-26"], ["valentine", 4, 0, "02-14"], ["july4", 3, 0, "07-04"], ["independence", 2, 0, "08-15"], ["halloween", 7, 0, "10-31"],
+  ["holi", 4, 1, "2027-03-22", "2028-03-11", "2029-03-01", "2030-03-20", "2031-03-09"], ["eid", 2, 2, "2027-03-10", "2028-02-27", "2029-02-15", "2030-02-05", "2031-01-25"],
+  ["rakhi", 3, 1, "2027-08-17", "2028-08-05", "2029-08-23", "2030-08-13", "2031-08-02"], ["ganesh", 2, 4, "2027-09-04", "2028-08-23", "2029-09-11", "2030-09-01", "2031-09-20"],
+  ["navratri", 9, -1, "2027-10-09", "2028-09-27", "2029-10-16", "2030-10-06", "2031-10-25"], ["dussehra", 0, 1, "2027-10-09", "2028-09-27", "2029-10-16", "2030-10-06", "2031-10-25"],
+  ["diwali", 7, 3, "2027-10-29", "2028-10-17", "2029-11-05", "2030-10-26", "2031-11-14"]
+];
+function seasonFor(d) {
+  const y = d.getFullYear(), m = d.getMonth(), today = Date.UTC(y, m, d.getDate()), gap = x => Math.round((today - Date.parse(x)) / 864e5);
+  const thanks = `${y}-11-${22 + (11 - new Date(y, 10, 1).getDay()) % 7}`; // the fourth Thursday of November
+  let best = null;
+  for (const [k, before, after, ...dates] of [...FESTIVALS, ["thanks", 4, 0, thanks]]) for (const x of dates.flatMap(x => x.length === 5 ? [`${y}-${x}`, `${y + 1}-${x}`] : [x])) {
+    const g = gap(x); if (g >= -before && g <= after && (!best || Math.abs(g) < best.g)) best = {k, g: Math.abs(g)};
+  }
+  return best?.k || (m < 2 || m === 11 ? "winter" : m < 5 ? "spring" : m < 8 ? "summer" : "autumn");
+}
+const around = (n, s) => Array.from({length: n}, (_, i) => `<g transform="rotate(${i * 360 / n} 12 12)">${s}</g>`).join("");
+const SHAPES = { // each fits a 24 by 24 box; f is its colour, a the accent
+  flake: f => `<g stroke-width="5">${around(6, `<path d="M12 12V2.5M8.8 4.2 12 7.4l3.2-3.2"/>`)}</g><g stroke="${f}" stroke-width="2">${around(6, `<path d="M12 12V2.5M8.8 4.2 12 7.4l3.2-3.2"/>`)}</g>`,
+  flower: (f, a) => around(8, `<circle cx="12" cy="5.5" r="3.6" fill="${f}"/>`) + `<circle cx="12" cy="12" r="4" fill="${a}"/>`,
+  sun: f => around(8, `<path d="M12 .8v3"/>`) + `<circle cx="12" cy="12" r="6" fill="${f}"/>`,
+  leaf: f => `<path d="M12 1C4 6 3 14 12 19c9-5 8-13 0-18Z" fill="${f}"/><path d="M12 7v16M12 12 8.5 9.5M12 15l3.5-3"/>`,
+  bauble: (f, a) => `<path d="M9.5 1h5v4h-5z" fill="${a}"/><circle cx="12" cy="13.5" r="8.5" fill="${f}"/><path d="M4 11.5q8 4 16 0M4 15.5q8 4 16 0"/>`,
+  star: f => `<path d="m12 1.5 3 7 7.5.6-5.7 5 1.7 7.4L12 17.6 5.5 21.5l1.7-7.4-5.7-5 7.5-.6Z" fill="${f}"/>`,
+  kite: (f, a) => `<path d="M12 1 20 9.5 12 19 4 9.5Z" fill="${f}"/><path d="M12 1v18M4 9.5h16"/><path d="m12 19-3 4h6Z" fill="${a}"/>`,
+  pennant: f => `<path d="M2 1h20L12 22Z" fill="${f}"/>`,
+  heart: f => `<path d="M12 21C3 14 1.5 10 3 6.5 5 2.5 10 3 12 7c2-4 7-4.5 9-.5 1.5 3.5 0 7.5-9 14.5Z" fill="${f}"/>`,
+  splash: (f, a) => `<path d="M12 3c3-3 5 2 7.5 2.5S23 9 20.5 12s1.5 5-2 7-4-1-6.5 1.5-4.5-1-7-2S4 14.5 2 12s1-4 2.5-6S9 6 12 3Z" fill="${f}"/><circle cx="10" cy="10" r="2.2" fill="${a}"/><circle cx="15" cy="14" r="1.5" fill="${a}"/>`,
+  moon: (f, a) => `<path d="M15 2a10 10 0 1 0 7 14A8.5 8.5 0 0 1 15 2Z" fill="${f}"/><circle cx="18.5" cy="8" r="2" fill="${a}"/>`,
+  rakhi: (f, a) => `<path d="M0 12h24" stroke-width="3"/>${around(6, `<circle cx="12" cy="6" r="3.5" fill="${f}"/>`)}<circle cx="12" cy="12" r="4" fill="${a}"/>`,
+  sticks: (f, a) => `<g transform="rotate(38 12 12)"><path d="M10 1h4v22h-4z" fill="${f}"/><path d="M10 6h4M10 18h4"/></g><g transform="rotate(-38 12 12)"><path d="M10 1h4v22h-4z" fill="${a}"/><path d="M10 6h4M10 18h4"/></g>`,
+  pumpkin: f => `<path d="M12 6V1.5"/><ellipse cx="12" cy="14" rx="10" ry="8.5" fill="${f}"/><path d="M12 5.5c-5 4-5 13 0 17 5-4 5-13 0-17Z"/>`,
+  diya: (f, a) => `<path d="M12 1c4 5 3.5 9 0 10.5C8.5 10 8 6 12 1Z" fill="${a}"/><path d="M1.5 11.5h21C21 19 17 21.5 12 21.5S3 19 1.5 11.5Z" fill="${f}"/><path d="M6 16q6 3 12 0"/>`
+};
+const key = seasonFor(new Date()), [hi, c, shape, mode] = LOOKS[key];
+const art = i => `<g fill="none" stroke="#131313" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">${SHAPES[shape](c[i % 3], c[(i + 1) % 3])}</g>`;
+window.SEASON = {key, hi, confetti: ["#131313", ...c], row: `<div class="merry" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => `<svg viewBox="-1 -1 26 26">${art(i)}</svg>`).join("")}</div>`};
+const root = document.documentElement; root.style.setProperty("--sea", c[0]); root.style.setProperty("--sea2", c[1]);
+const string = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 32"><path d="${[0, 40, 80].map(x => `M${x} 1.5q20 7 40 0`).join("")}" fill="none" stroke="#131313" stroke-width="1.5"/>${[0, 1, 2].map(i => `<g transform="translate(${8 + i * 40} 5)">${art(i)}</g>`).join("")}</svg>`;
+const deco = document.createElement("div"); deco.id = "deco"; deco.setAttribute("aria-hidden", "true"); deco.style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(string)}")`; document.body.prepend(deco);
+
+/* The moving background. It sits behind everything and only runs on the home and waiting screens, never during a game */
+const cv = document.createElement("canvas"), cx = cv.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)"), rnd = (a, b) => a + Math.random() * (b - a);
+cv.id = "amb"; cv.setAttribute("aria-hidden", "true"); deco.after(cv);
+const SHOWN = '#app-hub .scr,.home,.land,#app-hub[data-g=""] .booth,#app-hub:not([data-g]) .booth', pics = [0, 1, 2].map(i => { const im = new Image(); im.src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="-1 -1 26 26">${art(i)}</svg>`)}`; return im; });
+const pile = Array.from({length: 120}, (_, i) => .35 + .1 * Math.sin(i / 9) + .06 * Math.sin(i / 3.7)); // how deep the snow lies, from 0 to 1
+let W = 0, H = 0, floor = 0, k = 1, bits = [], nextBurst = 0, last = 0, on = false;
+const deep = () => Math.min(H * .07, 56), born = first => mode === "snow" ? {x: rnd(0, W), y: first ? rnd(0, H) : -8, r: rnd(2, 5.5) * k, v: rnd(24, 54) * k, w: rnd(0, 6)} : {x: rnd(0, W), y: first ? rnd(0, H) : mode === "rise" ? H + 40 : -40, r: rnd(13, 24) * k, v: rnd(12, 26) * k * (mode === "rise" ? -1 : 1), w: rnd(0, 6), i: Math.floor(rnd(0, 3))};
+function measure() { const d = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; k = Math.max(1, H / 900); floor = H - (document.querySelector("#dock")?.offsetHeight || 0); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } cx.setTransform(d, 0, 0, d, 0, 0); }
+function burst(t) { const x = rnd(.08, .92) * W, y = rnd(.12, .6) * H, n = mode === "sky" ? 26 : 14, big = rnd(.7, 1.2) * k, col = c[Math.floor(rnd(0, 3))]; for (let i = 0; i < n; i++) { const a = i / n * 6.283, v = (mode === "sky" ? 150 * (i % 2 ? 1 : .6) : rnd(10, 60)) * big; bits.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: (mode === "sky" ? 3 : rnd(14, 36)) * big, col: col === "#FFFFFF" ? c[0] : col, at: t}); } nextBurst = t + rnd(1400, 3000); }
+function frame(t) {
+  if (!on) return; requestAnimationFrame(frame); if (t - last < 30) return; const dt = Math.min(.1, (t - last) / 1000); last = t; cx.clearRect(0, 0, W, H);
+  if (mode === "sky" || mode === "powder") {
+    if (t > nextBurst) burst(t); const life = mode === "sky" ? 1900 : 3600; bits = bits.filter(b => t - b.at < life);
+    for (const b of bits) { const a = 1 - (t - b.at) / life, drag = mode === "sky" ? .975 : .96; b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= drag; b.vy = b.vy * drag + (mode === "sky" ? 26 * dt : 0); cx.globalAlpha = a * (mode === "sky" ? .85 : .26); cx.fillStyle = cx.strokeStyle = b.col; cx.beginPath(); cx.arc(b.x, b.y, b.r, 0, 6.283); cx.fill(); if (mode === "sky") { cx.lineWidth = b.r * .8; cx.beginPath(); cx.moveTo(b.x, b.y); cx.lineTo(b.x - b.vx * .14, b.y - b.vy * .14); cx.stroke(); } }
+  } else {
+    const n = Math.round(Math.min(mode === "snow" ? 70 : 14, W * H / (mode === "snow" ? 22000 : 90000) + 4)); while (bits.length < n) bits.push(born(true));
+    bits = bits.slice(0, n).map(b => { b.y += b.v * dt; b.x += Math.sin(t / 1400 + b.w) * b.r * dt * 3; if (mode !== "snow") return b.y > H + 40 || b.y < -40 ? born() : b;
+      const i = Math.floor(b.x / W * pile.length); if (b.y < floor - (pile[i] || 0) * deep()) return b; for (let j = -3; j <= 3; j++) if (i + j in pile) pile[i + j] = Math.min(1, pile[i + j] + .04 * (1 - Math.abs(j) / 4)); return born(); });
+    for (const b of bits) if (mode === "snow") flake(b); else { cx.save(); cx.globalAlpha = .38; cx.translate(b.x, b.y); cx.rotate(Math.sin(t / 1900 + b.w) * .35); cx.drawImage(pics[b.i], -b.r, -b.r, b.r * 2, b.r * 2); cx.restore(); }
+    if (mode === "snow") drift();
+  }
+  cx.globalAlpha = 1;
+}
+function flake(b) { cx.fillStyle = "#fff"; cx.strokeStyle = "#13131326"; cx.lineWidth = 1; cx.beginPath(); cx.arc(b.x, b.y, b.r, 0, 6.283); cx.fill(); cx.stroke(); }
+function drift() { cx.fillStyle = "#fff"; cx.strokeStyle = "#13131340"; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(-4, H + 4); pile.forEach((p, i) => cx.lineTo(i / (pile.length - 1) * W, floor - p * deep())); cx.lineTo(W + 4, H + 4); cx.closePath(); cx.fill(); cx.stroke(); }
+setInterval(() => {
+  const show = !!document.querySelector(SHOWN); cv.hidden = !show; if (!show) return void (on = false); measure();
+  if (still.matches) { on = false; cx.clearRect(0, 0, W, H); if (mode === "snow") drift(); return; } // no movement for people who asked for none
+  if (!on) { on = true; last = performance.now(); requestAnimationFrame(frame); }
+}, 400);
+})();
 // Saved games only: text fields are escaped when drawn, everything else must never carry markup.
 window.scrub = (v, k) => Array.isArray(v) ? v.map(x => scrub(x, k)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([n, x]) => [n, scrub(x, /^(fakes|ans|raw|facts)$/.test(k) ? "text" : n)])) : typeof v === "string" && /[<>&"'`]/.test(v) && !/^(name|members|q|a|ans|o|title|unit|tA|tB|text)$/.test(k) ? 0 : v;
 window.LOCAL_TEST = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
@@ -3515,7 +3606,7 @@ const FX = (() => {
   function size() { if (!cv) return; dpr = Math.min(2, devicePixelRatio || 1); cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
   addEventListener("resize", size);
   function confettiPiece() {
-    const cols = ["#131313", "#D5ACFF", "#A47CE6", "#2050C8", "#E0A92E"];
+    const cols = SEASON.confetti;
     return {kind: "link", x: Math.random() * cv.width, y: -30 * dpr, vx: (Math.random() - .5) * 2 * dpr, vy: (2 + Math.random() * 3) * dpr, grav: .02 * dpr, r: Math.random() * 6, vr: (Math.random() - .5) * .12, s: (10 + Math.random() * 16) * dpr, col: cols[Math.floor(Math.random() * cols.length)], life: 600};
   }
   function loop() {
@@ -3755,7 +3846,7 @@ const FX = (() => {
   function size() { if (!cv) return; dpr = Math.min(2, devicePixelRatio || 1); cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
   addEventListener("resize", size);
   function confettiPiece() {
-    const cols = ["#131313", "#D5ACFF", "#A47CE6", "#2050C8", "#E0A92E"];
+    const cols = SEASON.confetti;
     return {kind: "link", x: Math.random() * cv.width, y: -30 * dpr, vx: (Math.random() - .5) * 2 * dpr, vy: (2 + Math.random() * 3) * dpr, grav: .02 * dpr, r: Math.random() * 6, vr: (Math.random() - .5) * .12, s: (10 + Math.random() * 16) * dpr, col: cols[Math.floor(Math.random() * cols.length)], life: 600};
   }
   function loop() {
@@ -4563,6 +4654,7 @@ const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.fl
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 let toastT;
+const dock = b => { let d = $("#dock"); if (!d) { d = document.createElement("div"); d.id = "dock"; document.body.append(d); } d.append(b); }; // the host's own strip for its always-there buttons, so they never sit on the page
 function toast(msg, ms = 3200) {
   let t = $(".toast"); if (!t) { t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.append(t); }
   t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms);
@@ -4579,7 +4671,7 @@ const FX = (() => {
   function size() { if (!cv) return; dpr = Math.min(2, devicePixelRatio || 1); cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
   addEventListener("resize", size);
   function confettiPiece() {
-    const cols = ["#131313", "#D5ACFF", "#A47CE6", "#2050C8", "#E0A92E"];
+    const cols = SEASON.confetti;
     return {kind: "link", x: Math.random() * cv.width, y: -30 * dpr, vx: (Math.random() - .5) * 2 * dpr, vy: (2 + Math.random() * 3) * dpr, grav: .02 * dpr, r: Math.random() * 6, vr: (Math.random() - .5) * .12, s: (10 + Math.random() * 16) * dpr, col: cols[Math.floor(Math.random() * cols.length)], life: 600};
   }
   function loop() {
@@ -5043,7 +5135,7 @@ window.Phones = (() => {
   function tick() { for (const x of roster) if (here(x)) push(x); if (++n % 4 === 0) chip(); }
   function chip() { // a button that stays put in every game on the host screen
     if (Hub.view() !== "host") return; let b = $("#phonechip");
-    if (!b) { b = document.createElement("button"); b.id = "phonechip"; b.className = "tbtn"; b.onclick = open; document.body.append(b); }
+    if (!b) { b = document.createElement("button"); b.id = "phonechip"; b.className = "tbtn"; b.onclick = open; dock(b); }
     const t = live ? `Phones: ${roster.filter(here).length} of ${roster.length}` : "Phones: connecting"; if (b.textContent !== t) b.textContent = t;
     if (dlg.open) list();
   }
@@ -5999,7 +6091,7 @@ window.Hub = (() => {
   function extras() { const {list} = dares();
     return `<section class="extras"><h2 class="pickh">Extras</h2><label class="tog"><input type="checkbox" data-pick="x2" ${ptr.x2 ? "checked" : ""}><span><b>Next game counts double</b><small>Good for the last game. First place gets 6 points, second 4 and third 2. It turns itself off after one game.</small></span></label><label class="tog"><input type="checkbox" data-pick="dares" ${ptr.dares ? "checked" : ""}><span><b>Forfeits</b><small>Last place in each game gets a silly dare. You see it first, then put it on the TV.</small></span></label><details class="adv"><summary>Edit the forfeits</summary><label class="note" for="darelist">One on each line. Clear the box to get the original list back.</label><textarea class="fld" id="darelist" rows="10">${esc((list.length ? list : DARES).join("\n"))}</textarea></details></section>`; }
   /* all sound comes from the TV window. The host only gets a switch for its music */
-  function musicBtn() { let b = $("#musicbtn"); if (view !== "host") return; if (!b) { b = document.createElement("button"); b.id = "musicbtn"; b.className = "tbtn"; b.onclick = () => { ptr.quiet = !ptr.quiet; save(); musicBtn(); }; document.body.append(b); } b.textContent = ptr.quiet ? "TV music is off" : "TV music is on"; b.setAttribute("aria-label", ptr.quiet ? "TV music is off. Turn it on" : "TV music is on. Turn it off"); }
+  function musicBtn() { let b = $("#musicbtn"); if (view !== "host") return; if (!b) { b = document.createElement("button"); b.id = "musicbtn"; b.className = "tbtn"; b.onclick = () => { ptr.quiet = !ptr.quiet; save(); musicBtn(); }; dock(b); } b.textContent = ptr.quiet ? "TV music is off" : "TV music is on"; b.setAttribute("aria-label", ptr.quiet ? "TV music is off. Turn it on" : "TV music is on. Turn it off"); }
   const names = rows => rows.length > 5 ? `${rows.length} players` : rows.map(r => r.n ?? r).join(rows.length > 2 ? ", " : " and "), leaders = t => t.filter(r => r.place === 1 && r.pts);
   const points = n => `${n} point${n === 1 ? "" : "s"}`;
   function nightBoard(max = 24) { // each block is one game's points, in that game's colour
@@ -6074,12 +6166,12 @@ window.Hub = (() => {
   const memory = () => { const rows = Object.entries(GAMES).map(([k, g]) => [k, g.name, g.mod().played?.()]).filter(r => r[2]); return `<section class="memory"><h2 class="pickh">Played before</h2>${rows.length ? `<p class="note">These won't come up again until you've been through every one. Starting a game over keeps them.</p><div class="memlist">${rows.map(([k, n, c]) => `<div data-g-row="${k}"><b>${n}</b><span>${c} played</span><button class="tbtn" data-forget="${k}" aria-label="Let ${n} repeat its questions">Allow again</button></div>`).join("")}</div>` : `<p class="note">Nothing yet. Every question you play is remembered here, so your next game night starts fresh.</p>`}</section>`; };
   function draw() {
     if (view === "host") {
-      app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
+      app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host${SEASON.hi ? ` · ${SEASON.hi}` : ""}</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
         <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, make it full screen, then click it once for sound. All sound comes from that window. If you hear it from this laptop, pick your TV as the speaker in your computer's sound settings.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
         ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for every game that uses phones</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this with their phone camera, or goes to <b>${esc(playShort())}</b> and types <b class="roomcode">${esc(Phones.code())}</b>. The TV shows both. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
         ${night().gs.length ? nightHost() : ""}${extras()}<h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="glab"><b>${g.name}</b></span><span class="gart" aria-hidden="true"><i></i>${ART[k] || ""}<i></i></span><span class="gbody"><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div>${night().gs.length ? "" : nightHost()}${memory()}</div>`;
       $("#tvdot").textContent = ""; tvDot();
-    } else if (view === "screen") { const end = night().end, a = showing(), fresh = a && a.title !== lastAward; lastAward = a?.title; if (fresh && AU.on) SFX.ding(); if (end && !app.querySelector(".nwin")) { FX.confetti(); if (AU.on) SFX.fanfare(); } else if (!end) FX.stopConfetti(); app.innerHTML = `<div class="scr"><div class="substage ${fresh ? "enter" : ""}">${nightTV() || `<div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">${ptr.x2 ? "The next game counts double" : "The host is picking a game"}</div></div>`}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; }
+    } else if (view === "screen") { const end = night().end, a = showing(), fresh = a && a.title !== lastAward; lastAward = a?.title; if (fresh && AU.on) SFX.ding(); if (end && !app.querySelector(".nwin")) { FX.confetti(); if (AU.on) SFX.fanfare(); } else if (!end) FX.stopConfetti(); app.innerHTML = `<div class="scr"><div class="substage ${fresh ? "enter" : ""}">${nightTV() || `<div class="hero">${SEASON.row}<div class="huge">Game <span class="lit-cyan">Night</span></div>${SEASON.hi ? `<div class="sub"><b>${SEASON.hi}</b></div>` : ""}<div class="sub">${ptr.x2 ? "The next game counts double" : "The host is picking a game"}</div></div>`}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; }
     else if (view === "booth") app.innerHTML = `<div class="booth"><div class="bhead"><b>Game Night</b></div><div class="panel"><h2>${ptr.g ? "No phone needed" : "Ready"}</h2><p class="note">${ptr.g ? "This game is played out loud." : "Keep this page open. It changes by itself when the host starts a game."}</p></div></div>`;
     else if (!view) app.innerHTML = `<div class="land"><div class="land-in"><div class="land-top"><div><div class="mark"><span>Game Night</span></div><div class="word">${["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"][Object.keys(GAMES).length] || "Lots of"} party games, one host, one TV</div><p class="lede">One person hosts from a laptop while everyone watches the TV. What is this screen for?</p></div><div class="tapes" aria-hidden="true">${["sub", window.SK ? "sk" : "links", "ll"].map(k => `<div class="gamecard" data-g="${k}"><span class="glab"><b>${GAMES[k].name}</b></span><span class="gart"><i></i>${ART[k]}<i></i></span></div>`).join("")}</div></div><div class="doors"><button class="door" data-v="host"><h2>I'm the host</h2><p>Run the games from this laptop or iPad.</p></button><button class="door" data-v="screen"><h2>This is the TV</h2><p>Show the games to everyone.</p></button>${window.Phones ? "" : `<button class="door" data-v="booth"><h2>Pass-around phone</h2><p>One phone for the whole room, signed in as the host.</p></button>`}</div><p class="note">If someone shared this link with you and you want to host, keep your host and TV windows in the same browser. Your games stay in it, ${window.Phones ? `and nothing needs an account.</p><p class="note">Players don't use this page. On their phones they go to <b>${esc(playShort())}</b> and type the code shown on the TV.` : "and anything Claude writes uses your own account."}</p></div></div>`;
   }

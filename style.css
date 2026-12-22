@@ -506,7 +506,7 @@ a.tbtn,a.tbtn:visited{color:var(--ice)}.qtab{line-height:1.4!important}
 .pod .plate::before{background:var(--line)}.pod.cur::before{display:none}.pod.cur .plate{background:var(--blue);border-color:var(--blue)}.pod.cur .plate span{color:#fff}.pod.cur .plate::before{background:#fff}
 .pod.tm-a .plate::before{background:var(--cyan)}.pod.tm-b .plate::before{background:var(--tb)}
 .huge{font-size:calc(var(--u)*12);line-height:.95;letter-spacing:-.02em}.versus .huge{font-size:calc(var(--u)*9)}.flash .fw{font-size:calc(var(--u)*12)}
-.flash::before{background:#EAE8E3f0}
+.flash::before{background:var(--paper)}
 .wipe,.sweep,.strobe{display:none}
 .scr-ctrl button,.sound-nag{background:var(--panel2);border:1px solid var(--rule2);border-radius:3px}
 .openlink{overflow:visible;width:calc(var(--u)*24);height:auto}.enter .openlink .half{animation:linkopen .7s 1.4s var(--ease) both}
@@ -530,7 +530,7 @@ a.tbtn,a.tbtn:visited{color:var(--ice)}.qtab{line-height:1.4!important}
 .slot .sn{border:0}.strikes i,.strk i{color:var(--line)}.status,.banner div,.passto b{background:var(--panel);border-radius:3px}
 .banner div{border-color:var(--rule2)}.status.done{border-color:var(--rule2)}
 .banner b{font-size:calc(var(--u)*7)}.tplate .tn{font-size:calc(var(--u)*2.8)}
-.passto,.banner,.xover{background:#EAE8E3cc;animation:scrim 1.9s ease-out forwards}
+.passto,.banner,.xover{background:var(--paper);animation:scrim 1.9s ease-out forwards}
 
 /* ================= shell, guide and Low Air ================= */
 [hidden]{display:none!important}
@@ -639,7 +639,7 @@ body{background:var(--paper)}::selection{background:var(--lav);color:var(--ice)}
 .vault,.clockpanel,.tplate,.slot,.h2h .row,.pod .plate,.qbody,.status,.banner div,.passto b{background:var(--panel);border:2px solid var(--rule2)}.pod .plate{border-bottom:0}.pod .base{background:var(--ice)}.pod.cur .plate{background:var(--blue)}.ledwin.gold .led,.led.gold{color:var(--gold)}
 .segs i,.mk,.lamp,.votesin i{background:#CFCCC5}.votesin i.on,.segs i.on,.clockpanel .segs i.on{background:var(--ice)}.subtop .votesin{justify-content:flex-end}
 .optn,.diver{background:var(--panel);border-color:var(--rule2)}
-.sound-nag,.scr-ctrl button,#phonechip{background:var(--void);border:2px solid var(--rule2);color:var(--ice)}
+.sound-nag,.scr-ctrl button,#phonechip,#musicbtn{background:var(--void);border:2px solid var(--rule2);color:var(--ice)}
 .how-say{background:var(--void);border:2px solid var(--rule2)}.how-dots i{background:color-mix(in srgb,var(--ice) 25%,transparent)}.how-dots i.on{background:var(--ice)}#howdlg{border:2px solid var(--rule2);background:var(--paper)}.hv-b,.hv-tel i{border-color:var(--rule2);background:var(--void)}.hv-b.on,.hv-tel i:last-child{background:var(--blue)}.hv-tel{background:var(--ice);border-color:var(--ice)}.hv-w i{border-color:var(--rule2)}.hv-air i{background:transparent;border-color:var(--rule2)}.hv-air i.on{background:var(--blue)}.hv-pic{border:2px solid var(--rule2);background:#fff}.hv-odd .hv-pic{outline-color:var(--blue)}
 /* game cards are cassettes */
 .gamelist{gap:28px 24px;padding-top:4px}
@@ -705,17 +705,27 @@ body:has(.booth) .wm{padding:16px;background:none;color:var(--dim)}body:has(#app
 .awh{margin:28px 0 8px;font:900 32px/1 var(--display);font-stretch:62%;text-transform:uppercase;word-spacing:.1em}.awlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:0 24px;margin:0;padding:0;list-style:none}.awlist li{display:grid;grid-template-columns:16px 1fr;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--rule)}
 /* Extras: double points, forfeits, music */
 .extras{display:grid;gap:12px}.extras>:not(h2){max-width:760px}.extras .tog{align-items:start;cursor:pointer}.extras .tog input{flex:none;margin:2px 0 0}.extras .tog b,.extras .tog small{display:block}.extras .tog b{font-size:17px;line-height:26px}.extras .tog small{font-size:14px;line-height:20px;color:var(--mist)}.extras textarea{font:400 16px/26px var(--body);resize:vertical}
-#musicbtn{position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:40;min-height:44px;background:var(--void);border:2px solid var(--rule2);color:var(--ice)}.host{padding-bottom:84px}
+#musicbtn,#phonechip{min-height:44px}
 #daredlg{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:24px;border:2px solid var(--rule2);border-radius:3px;background:var(--panel);color:var(--ice)}#daredlg[open]{display:grid;gap:12px}#daredlg::backdrop{background:#0f0f10d9}#daredlg h2,#daredlg p{margin:0}
 #daredlg .daretext{margin:4px 0 8px;padding:20px;border-radius:3px;background:color-mix(in srgb,var(--neon) 60%,var(--paper));font:600 24px/32px var(--body);text-wrap:balance}
 #daretv{--u:min(1vw,1.78vh);position:fixed;inset:0;z-index:34;display:flex;padding:calc(var(--u)*3) calc(var(--u)*4) calc(var(--u)*5);background:var(--paper)}#daretv .hero{align-content:center}#daretv .daretext{max-width:26ch;margin:0 auto;font:600 calc(var(--u)*4.4)/1.25 var(--body);color:var(--ice);text-wrap:balance}
-#phonechip{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:40;background:var(--panel2);border:1px solid var(--rule2);min-height:44px}
+/* The host's fixed buttons live in one solid strip along the bottom. The page ends above it, and so do pop-up messages */
+#dock{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;justify-content:space-between;gap:12px;padding:8px max(16px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:var(--paper);border-top:2px solid var(--rule2)}
+body:has(#dock){--dock:calc(62px + env(safe-area-inset-bottom,0px))}body:has(#dock) .wm{padding-bottom:calc(var(--dock) + 24px)}html:has(#dock){scroll-padding-bottom:80px}body:has(#dock) .toast{bottom:calc(var(--dock) + 12px)}
+.toast{pointer-events:none}body:has(.booth) .toast{top:calc(12px + env(safe-area-inset-top,0px));bottom:auto} /* on a phone the bottom is where the buttons are */
+/* Time of year: a string of decorations along the top edge, in space of its own. A game keeps its own colours */
+#deco{position:absolute;left:0;right:0;top:env(safe-area-inset-top,0px);height:32px;background-size:auto 100%;background-repeat:repeat-x;background-position:center top;pointer-events:none}
+body{background:color-mix(in srgb,var(--sea2) 18%,var(--paper))}#app-hub .scr,.land,#app-hub[data-g=""]:has(.booth),#app-hub:not([data-g]):has(.booth){background:none} /* the page itself carries the colour, so the moving background shows through */
+#amb{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}#amb[hidden]{display:none}
+.host,.land,.booth{padding-top:calc(44px + env(safe-area-inset-top,0px))}.home .hbar,.home .pickh,.land-top{border-top-color:var(--sea)}#app-hub .scr .lit-cyan{color:var(--sea)}
+body:has(.scr) #deco{position:fixed;top:0;height:calc(min(1vw,1.78vh)*2.4);z-index:3}
+.merry{display:flex;justify-content:center;gap:calc(var(--u)*2)}.merry svg{width:calc(var(--u)*6);height:auto}
 #phones{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--panel);color:var(--ice);border:1px solid var(--rule2);border-radius:3px;padding:24px}
 #phones[open]{display:grid;gap:16px}#phones::backdrop{background:#0f0f10cc}#phones h2{margin:0;font:600 28px/32px var(--display)}
 .joinrow{display:grid;grid-template-columns:220px 1fr;gap:20px;align-items:center}.qr{display:block;width:100%;height:auto;border-radius:3px}
 .joinrow .ghost-cta{margin-top:16px}.steps .joinrow{grid-template-columns:180px 1fr}
 .booth .bhead b{overflow-wrap:anywhere}.booth .bhead .num{font-size:24px;font-variant-numeric:tabular-nums}.booth h2.phq{font:600 22px/30px var(--body)}
-#pconn:empty{display:none}.vbtn{overflow-wrap:anywhere}.web [data-act=gen],.web [data-s=gen],.web [data-gen]{display:none}.web .host{padding-bottom:84px}
+#pconn:empty{display:none}.vbtn{overflow-wrap:anywhere}.web [data-act=gen],.web [data-s=gen],.web [data-gen]{display:none}
 .tapfor{display:grid;gap:8px}.tapfor>div{display:flex;align-items:center;justify-content:space-between;gap:12px}.tapfor span+span{display:flex;gap:8px}.tapfor .pick{min-width:44px;min-height:44px}
 @media(max-width:560px){.joinrow,.steps .joinrow{grid-template-columns:1fr}}
 .roomcode{color:var(--cyan);letter-spacing:.06em}.codein{font:600 condensed 44px/1 var(--display);letter-spacing:.2em;text-align:center;text-transform:uppercase}
@@ -729,7 +739,7 @@ a.door{color:inherit;text-decoration:none}
 #tvjoin .tvurl{display:block;font:600 calc(var(--tvj) * .08)/1.25 var(--body);color:var(--cyan);overflow-wrap:normal;text-wrap:balance}
 #tvjoin .tvcode{display:block;font:600 condensed calc(var(--tvj) * .19)/1 var(--display);letter-spacing:.06em;font-variant-numeric:tabular-nums;white-space:nowrap}
 
-body.tvj{background:var(--ink)}
+body.tvj:not(:has(#app-hub .scr)){background:var(--ink)}
 .tvj .scr .sound-nag{position:fixed;left:auto;top:auto;right:3vmin;bottom:3vmin;transform:none;width:var(--tvj)}
 /* Low Air typed answers */
 .typeans{display:grid;gap:12px}.ansin{font:600 24px/32px var(--body);padding:16px}
