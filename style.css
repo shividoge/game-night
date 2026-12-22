@@ -684,7 +684,7 @@ body{background:var(--paper)}::selection{background:var(--lav);color:var(--ice)}
 body:has(.booth) .wm{padding:16px;background:none;color:var(--dim)}body:has(#app-hub .booth) main+.wm{margin-top:-60px;position:relative}
 /* Low Air on a phone: your own diver, the same one as on the TV */
 .airhead{display:grid;grid-template-columns:1fr 84px;gap:12px;align-items:center;min-height:104px}.airpic svg{display:block;width:100%;height:auto}.airpic.big{width:116px;justify-self:center;margin:4px auto}
-
+.versus small,.h2h .n small{display:block;font-size:calc(var(--u)*2.4);margin-top:.35em}.versus .huge{text-align:center}.lamp.lead,.mk.lead{background:var(--gold);color:#fff}
 #phonechip{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:40;background:var(--panel2);border:1px solid var(--rule2);min-height:44px}
 #phones{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--panel);color:var(--ice);border:1px solid var(--rule2);border-radius:3px;padding:24px}
 #phones[open]{display:grid;gap:16px}#phones::backdrop{background:#0f0f10cc}#phones h2{margin:0;font:600 28px/32px var(--display)}

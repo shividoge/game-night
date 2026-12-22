@@ -2335,7 +2335,7 @@ function freshState(keep) {
     rev: keep?.rev || 0, phase: "lobby", old: keep?.gid ? {gid: keep.gid, round: keep.round, tm: !!keep.settings?.teams} : keep?.old || null,
     title: (keep?.title && keep.title !== "Break the Chain") ? keep.title : "Loosest Link",
     players: keep?.players?.map(p => ({...p, out: false, outRound: null})) || [],
-    settings: keep?.settings || {roundSec: 150, stepSec: 10, minSec: 60, ladder: "forge", unit: "pts", showQ: true, qShow2: true, doubleRound: true, teams: false, tA: "Team Ice", tB: "Team Blaze", teamRounds: 5, teamVote: true, cats: Object.fromEntries(Object.keys(CATS).map(k => [k, true]))},
+    settings: keep?.settings || {roundSec: 150, stepSec: 10, minSec: 60, ladder: "forge", unit: "pts", showQ: true, qShow2: true, bonusRound: false, teams: false, tA: "Team Ice", tB: "Team Blaze", teamRounds: 5, teamVote: true, cats: Object.fromEntries(Object.keys(CATS).map(k => [k, true]))},
     round: 0, total: 0, rb: 0, chain: 0, turn: null, q: null, qn: 0,
     timer: {running: false, endsAt: 0, left: 0},
     flash: null, stats: {}, votes: {}, tie: null, elim: null, final: null, winner: null, double: false, roundLog: [], endReason: null, side: null, pots: {a: 0, b: 0},
@@ -2377,6 +2377,10 @@ const pName = id => isTeamId(id) ? teamName(id[1]) : pById(id)?.name || "—";
 const active = (st = S) => st.players.filter(p => !p.out && p.name.trim());
 const teamLine = (t, st = S) => active(st).filter(p => p.team === t);
 const line = (st = S) => TM(st) && st.side ? teamLine(st.side, st) : active(st);
+const fPlayer = id => isTeamId(id) ? pById(S.final?.who?.[id]) : pById(id); // who actually plays the 1v1 for this side
+const fName = id => fPlayer(id)?.name || pName(id);
+const fLead = id => +S.final?.lead?.[id] || 0;
+const settled = () => S.settings.teamVote && S.players.some(p => p.out) && teamLine("a").length === 1 && teamLine("b").length === 1;
 const lastRound = () => TM() && S.settings.teamRounds > 0 && S.round >= S.settings.teamRounds;
 const roundSec = (r = S.round) => Math.max(S.settings.minSec, S.settings.roundSec - S.settings.stepSec * (r - 1));
 const stat = (r, id) => (S.stats[r] ||= {}, S.stats[r][id] ||= {c: 0, w: 0, p: 0, b: 0});
@@ -2579,19 +2583,23 @@ const phoneSeats = () => S.players.filter(p => p.name.trim()).map(p => ({id: p.i
 function phoneCard(id) {
   const w = (h, p) => ({t: "wait", h, p}), me = pById(id);
   if (S.phase === "lobby") return TM() ? {t: "team", opts: [["a", teamName("a")], ["b", teamName("b")]], cur: me?.team || null} : w("You're in", "Loosest Link starts soon. Keep this page open.");
+  if (S.phase === "winner" && S.winner === (TM() ? "t" + me?.team : id)) return w(TM() ? "Your team won" : "You won", `${TM() ? "Both pots are yours" : "The whole pot is yours"}: ${fmt(S.total)}.`);
+  if (["final", "finalIntro"].includes(S.phase)) { const f = S.final, mine = f.p.find(x => fPlayer(x)?.id === id);
+    if (mine) return S.phase === "final" && f.turn === mine ? {...w("You're up", "Answer out loud."), buzz: `f${f.m[mine].length}`} : w("You're in the 1v1", `You're up against ${fName(f.p.find(x => x !== mine))} for ${fmt(S.total)}.`);
+    if (TM() && me?.team && f.who) return w(`${fName("t" + me.team)} plays for your team`, "No helping. Watch the TV."); }
   if (me?.out) { // still in on the fun: call who goes next
     const mine = S.calls?.[callKey()], n = rightCalls(id), tally = n ? `You've called ${n} right so far.` : "";
     if (S.phase === "vote" && !S.cutN && !mine?.[id]) return {t: "choose", k: "call-" + ballotKey(), h: "You're out. Who goes next?", p: "This isn't a vote. See if you can call it.", opts: line().map((p, i) => [String(i), p.name])};
     if (S.phase === "vote" && mine?.[id]) return w(`You called ${pName(mine[id])}`, "See if the room agrees.");
     if (S.phase === "reveal" && S.elim && mine?.[id]) return w(mine[id] === S.elim ? "You called it" : `You called ${pName(mine[id])}`, tally || "Not this time.");
     return w("You're out", ["final", "finalIntro", "winner"].includes(S.phase) ? tally || "Watch the end on the TV." : tally + " When the next vote opens, call who leaves."); }
-  if (["round", "final"].includes(S.phase)) { const up = S.phase === "final" ? S.final?.turn : S.turn, ids = line().map(p => p.id);
-    if (up === id) return {...w("You're up", S.phase === "final" ? "Answer out loud." : "Answer out loud. To save the chain, say \"bank\" before the question."), buzz: `up${S.round}-${S.qn}`};
-    if (S.phase === "round" && ids[(ids.indexOf(up) + 1) % ids.length] === id) return w("You're next", "Get ready."); }
+  if (S.phase === "round") { const up = S.turn, ids = line().map(p => p.id);
+    if (up === id) return {...w("You're up", "Answer out loud. To save the chain, say \"bank\" before the question."), buzz: `up${S.round}-${S.qn}`};
+    if (ids[(ids.indexOf(up) + 1) % ids.length] === id) return w("You're next", "Get ready."); }
   if (S.phase !== "vote") return w("Look at the TV", ["final", "finalIntro", "winner"].includes(S.phase) ? "There are no more votes this game." : "Your phone switches to voting by itself.");
   if (!line().some(p => p.id === id)) return w("The other team is voting", "Look at the TV.");
   if (S.cutN) return w("Votes are in", "The host is settling a tie.");
-  return {t: "vote", k: ballotKey() + "-" + (S.cutN || 0), team: TM(), opts: line().filter(p => p.id !== id).map(p => [p.id, p.name]), done: !!validBallots()[id], edit: 1};
+  return {t: "vote", k: ballotKey() + "-" + (S.cutN || 0), team: TM(), p: TM() ? "The last one left plays the other team 1v1 for both pots." : "Only the last two play 1v1 for the pot.", opts: line().filter(p => p.id !== id).map(p => [p.id, p.name]), done: !!validBallots()[id], edit: 1};
 }
 // Guesses from people already voted out. They're kept by round, and a right one is worked out from who really left, so Undo can't break the count.
 const callKey = () => `r${S.round}${TM() && S.side ? S.side : ""}`;
@@ -2629,7 +2637,8 @@ function label(fn, args) {
   const who = n => pName(n);
   switch (fn) {
     case "answer": return ({correct: "Correct", wrong: "Wrong", pass: "Pass"}[args[0]]) + " · " + who(S.turn);
-    case "finalMark": return (args[0] ? "Correct" : "Wrong") + " · " + who(S.final?.turn);
+    case "finalMark": return (args[0] ? "Correct" : "Wrong") + " · " + fName(S.final?.turn);
+    case "setChampion": return "Plays the 1v1 · " + who(args[0]);
     case "bank": return "Bank · " + who(S.turn);
     case "vote": return (args[1] > 0 ? "+1 vote · " : "−1 vote · ") + who(args[0]);
     case "eliminate": return "Out · " + who(args[0]);
@@ -2650,7 +2659,7 @@ function label(fn, args) {
     case "restartRound": return "Restart round";
     case "declareWinner": return "Winner · " + who(args[0]);
     case "rename": return "Rename";
-    default: return ({startGame: "Start game", beginRound: "Start round", toVote: "Open vote", reveal: "Reveal", nextRound: "Next round", beginFinal: "Start head-to-head", newGame: "New game", backToLobby: "Back to setup", startOver: "Start over", skipVote: "Skip the vote", revealNext: "Reveal next link", teamEnd: "End the game", setTeam: "Switch team", setMode: "Change game mode",  swapFirst: "Swap who goes first", toFinalIntro: "Skip to head-to-head", reopenVote: "Back to the vote", reopenRound: "Reopen round", shufflePlayers: "Shuffle seats", delPlayer: "Remove contestant", movePlayer: "Move contestant"})[fn] || fn;
+    default: return ({startGame: "Start game", beginRound: "Start round", toVote: "Open vote", reveal: "Reveal", nextRound: "Next round", beginFinal: "Start the 1v1", newGame: "New game", backToLobby: "Back to setup", startOver: "Start over", skipVote: "Skip the vote", revealNext: "Reveal next link", teamEnd: "End the game", setTeam: "Switch team", setMode: "Change game mode",  swapFirst: "Swap who goes first", toFinalIntro: "Skip to the 1v1", reopenVote: "Back to the vote", reopenRound: "Reopen round", shufflePlayers: "Shuffle seats", delPlayer: "Remove contestant", movePlayer: "Move contestant"})[fn] || fn;
   }
 }
 function act(fn, ...args) {
@@ -2711,7 +2720,7 @@ const A = {
     if (TM()) { S.players.forEach((p, i) => { if (p.team !== "a" && p.team !== "b") p.team = i % 2 ? "b" : "a"; }); if (!teamLine("a").length || !teamLine("b").length) return toast("Each team needs at least one player."); }
     dropBallots(S.old); S.old = null; S.round = 1; S.total = 0; S.pots = {a: 0, b: 0}; S.skip = {}; S.calls = {}; S.need = 1; S.cutN = 0; S.skipped = false; S.stats = {}; S.roundLog = []; S.double = false; S.final = null; S.winner = null; S.gid = uid();
     S.side = TM() ? "a" : null;
-    if (!TM() && active().length === 2) S.double = !!S.settings.doubleRound;
+    if (!TM() && active().length === 2) S.double = !!S.settings.bonusRound;
     setupRound();
   },
   beginRound() { if (S.phase !== "intro") return; S.phase = "round"; S.timer = {running: true, endsAt: now() + S.timer.left, left: S.timer.left}; S.q = draw(); S.qn = 1; },
@@ -2754,8 +2763,8 @@ const A = {
     if (S.phase !== "roundEnd") return;
     if (TM()) {
       if (S.side === "a") { S.side = "b"; return setupRound(); }
-      if (lastRound()) return A.teamEnd();
       if (S.settings.teamVote) { if (teamLine("a").length >= 2) return openVote("a"); if (teamLine("b").length >= 2) return openVote("b"); }
+      if (settled() || lastRound()) return A.toFinalIntro();
       S.round++; S.side = "a"; return setupRound();
     }
     if (S.double || active().length <= 2) return A.toFinalIntro();
@@ -2787,51 +2796,49 @@ const A = {
     if (S.phase !== "reveal") return;
     if (TM()) {
       if (S.side === "a" && S.settings.teamVote && teamLine("b").length >= 2) return openVote("b");
-      if (lastRound()) return A.teamEnd();
+      if (settled() || lastRound()) return A.toFinalIntro();
       S.round++; S.side = "a"; return setupRound();
     }
     const n = active().length;
-    if (n <= 1 || (n === 2 && !S.settings.doubleRound)) return A.toFinalIntro();
+    if (n <= 1 || (n === 2 && !S.settings.bonusRound)) return A.toFinalIntro();
     S.round++;
     if (n === 2) S.double = true;
     setupRound();
   },
   teamEnd() {
     if (!TM() || ["lobby", "finalIntro", "final", "winner"].includes(S.phase)) return;
-    if (S.phase === "round") A.finishRound("manual");
-    if (S.phase === "vote" || S.phase === "reveal") S.elim = null;
-    const {a, b} = S.pots;
-    if (a === b) return A.toFinalIntro();
-    const w = a > b ? "ta" : "tb";
-    S.total = Math.max(a, b); S.winner = w; S.phase = "winner"; S.q = null; S.timer = {running: false, endsAt: 0, left: 0}; S.flash = {k: "win", at: now(), who: w}; recordWin(w);
+    A.toFinalIntro();
   },
   toFinalIntro() {
     if (TM()) {
       const first = S.pots.a >= S.pots.b ? "ta" : "tb", second = first === "ta" ? "tb" : "ta";
       if (S.phase === "round") A.finishRound("manual");
-      S.final = {p: [first, second], m: {[first]: [], [second]: []}, turn: first, sd: false};
-      S.total = Math.max(S.pots.a, S.pots.b); S.side = null; S.phase = "finalIntro"; S.flash = null; S.q = null; S.timer = {running: false, endsAt: 0, left: 0};
+      // Each side sends its last player, or its top scorer if the rounds ran out first. The bigger pot is worth a one-point start.
+      const right = id => Object.values(S.stats).reduce((n, r) => n + (r?.[id]?.c || 0), 0), best = t => teamLine(t).map(p => p.id).sort((x, y) => right(y) - right(x))[0];
+      S.final = {p: [first, second], m: {[first]: [], [second]: []}, turn: first, sd: false, who: {ta: best("a"), tb: best("b")}, lead: S.pots.a === S.pots.b ? {} : {[first]: 1}};
+      S.total = S.pots.a + S.pots.b; S.elim = null; S.side = null; S.phase = "finalIntro"; S.flash = null; S.q = null; S.timer = {running: false, endsAt: 0, left: 0};
       return;
     }
     const ids = active().map(p => p.id);
-    if (ids.length < 2) return toast("You need two players left for a head-to-head. Bring someone back from the Fix panel.");
+    if (ids.length < 2) return toast("You need two players left for a 1v1. Bring someone back from the Fix panel.");
     const r = ranked(S.round, ids); const first = r.any && ids.includes(r.strong) ? r.strong : ids[0];
     const second = ids.find(id => id !== first);
     if (ids.length > 2) ids.filter(id => id !== first && id !== second).forEach(id => { const p = pById(id); p.out = true; p.outRound = S.round; });
     S.final = {p: [first, second], m: {[first]: [], [second]: []}, turn: first, sd: false};
     S.double = false; S.phase = "finalIntro"; S.flash = null; S.q = null; S.timer = {running: false, endsAt: 0, left: 0};
   },
+  setChampion(id) { const p = pById(id); if (S.phase === "finalIntro" && S.final?.who && p && !p.out && p.team) S.final.who["t" + p.team] = id; },
   swapFirst() { const f = S.final; f.p.reverse(); f.turn = f.p[0]; },
   beginFinal() { if (S.phase !== "finalIntro") return; S.phase = "final"; S.q = draw(); },
   finalMark(ok) {
     if (S.phase !== "final") return;
     const f = S.final, [a, b] = f.p, who = f.turn, qa = S.q;
     f.m[who].push(!!ok); flash(ok ? "correct" : "wrong", {who, ans: qa?.a, q: qa?.q});
-    const ca = f.m[a].filter(Boolean).length, cb = f.m[b].filter(Boolean).length, na = f.m[a].length, nb = f.m[b].length;
+    const ca = f.m[a].filter(Boolean).length + fLead(a), cb = f.m[b].filter(Boolean).length + fLead(b), na = f.m[a].length, nb = f.m[b].length;
     let win = null;
     if (!f.sd) {
       if (ca > cb + (FINAL_Q - nb)) win = a; else if (cb > ca + (FINAL_Q - na)) win = b;
-      else if (na === FINAL_Q && nb === FINAL_Q && ca === cb) { f.sd = true; toast("All square after five each. Sudden death"); }
+      else if (na === FINAL_Q && nb === FINAL_Q && ca === cb) { f.sd = true; toast("All square. Sudden death"); }
     } else if (na === nb && ca !== cb) win = ca > cb ? a : b;
     if (win) { S.winner = win; S.phase = "winner"; S.q = null; S.flash = {k: "win", at: now(), who: win}; recordWin(win); return; }
     f.turn = who === a ? b : a; S.q = draw(); S.qHold = S.q.id;
@@ -2853,7 +2860,7 @@ const A = {
     else S.timer.left = Math.max(0, S.timer.left + sec * 1000);
   },
   revive(id) { const p = pById(id); if (!p) return; p.out = false; p.outRound = null; if (S.round) stat(S.round, id); if (S.elim === id && S.phase === "reveal") { S.cutN = Math.max(0, (S.cutN || 0) - 1); if (!S.cutN) S.tally = null; S.elim = null; S.phase = "vote"; } },
-  remove(id) { const p = pById(id); if (!p || p.out) return; if (TM() ? teamLine(p.team).length <= 1 : active().length <= 2) return toast(TM() ? "Each team needs at least one player." : "Two players must stay in for the head-to-head."); p.out = true; p.outRound = S.round; if (S.turn === id) nextTurn();
+  remove(id) { const p = pById(id); if (!p || p.out) return; if (TM() ? teamLine(p.team).length <= 1 : active().length <= 2) return toast(TM() ? "Each team needs at least one player." : "Two players must stay in for the 1v1."); p.out = true; p.outRound = S.round; if (S.turn === id) nextTurn();
     if (S.phase === "vote") { // nobody left to spare: end the vote instead of cutting the last pair
       const spare = line().length - (TM() ? 1 : 2); S.tie = null;
       if (spare <= 0) { S.need = S.cutN || 0; S.skipped = true; S.elim = null; S.phase = "reveal"; S.flash = {k: "skip", at: now()}; }
@@ -2867,7 +2874,7 @@ const A = {
   rename(id, name) { const p = pById(id); if (p && name.trim()) p.name = name.trim(); },
   restartRound() { if (!["intro", "round", "roundEnd"].includes(S.phase)) return; if (S.phase === "roundEnd") { const last = S.roundLog.pop(); if (last) unbank(last); } setupRound(); },
   reopenRound() { if (S.phase !== "roundEnd") return; const last = S.roundLog.pop(); if (last) { unbank(last); S.rb = last.rb; } S.phase = "round"; S.timer = {running: false, endsAt: 0, left: Math.max(S.timer.left, 15000)}; S.q = draw(); S.flash = null; },
-  declareWinner(id) { if (!pById(id) && !isTeamId(id)) return; if (S.phase === "winner" && S.winner) unrecordWin(S.winner); if (TM() && isTeamId(id)) S.total = S.pots[id[1]] || S.total; S.winner = id; S.phase = "winner"; S.q = null; S.flash = {k: "win", at: now(), who: id}; recordWin(id); }
+  declareWinner(id) { if (!pById(id) && !isTeamId(id)) return; if (S.phase === "winner" && S.winner) unrecordWin(S.winner); if (TM() && isTeamId(id)) S.total = S.pots.a + S.pots.b || S.total; S.winner = id; S.phase = "winner"; S.q = null; S.flash = {k: "win", at: now(), who: id}; recordWin(id); }
 };
 
 /* ================= views ================= */
@@ -2905,7 +2912,7 @@ function renderBooth() {
   const ps = line(), vb = validBallots();
   let body;
   if (S.phase !== "vote") {
-    const msg = {lobby: "The game hasn't started yet.", intro: "A round is about to start.", round: "A round is being played right now.", roundEnd: "The round just ended. Voting opens in a moment.", reveal: "The votes are in. Watch the big screen", finalIntro: "It's the head-to-head now, so there are no more votes this game.", final: "It's the head-to-head now, so there are no more votes this game.", winner: "Game over"}[S.phase] || "";
+    const msg = {lobby: "The game hasn't started yet.", intro: "A round is about to start.", round: "A round is being played right now.", roundEnd: "The round just ended. Voting opens in a moment.", reveal: "The votes are in. Watch the big screen", finalIntro: "It's the 1v1 now, so there are no more votes this game.", final: "It's the 1v1 now, so there are no more votes this game.", winner: "Game over"}[S.phase] || "";
     body = `<div class="panel"><h2>Pass-around phone</h2><p class="note">${msg}</p><p class="note">Keep this page open. It switches to voting by itself when the host opens the vote.</p></div>`;
   } else if (boothSel.done) {
     const more = ps.some(p => !vb[p.id] && p.id !== boothSel.done);
@@ -2946,7 +2953,7 @@ let advOpen = false;
 document.addEventListener("toggle", e => { if (e.target.classList?.contains("adv") && VIEW() === "host") advOpen = e.target.open; }, true);
 // The one thing the host should do next, in plain words.
 function guide() {
-  const who = esc(pName(S.phase === "final" ? S.final?.turn : S.turn)), team = TM() && S.side ? esc(teamName(S.side)) : "";
+  const who = esc(S.phase === "final" ? fName(S.final?.turn) : pName(S.turn)), team = TM() && S.side ? esc(teamName(S.side)) : "";
   const t = {
     lobby: "Type each player's name, one per row, then click <b>Start the game</b> at the bottom of the list.",
     intro: `Tell everyone <b>${who}</b> answers first${team ? ` for ${team}` : ""}. When they're ready, click <b>Start the clock</b>.`,
@@ -2954,7 +2961,7 @@ function guide() {
     roundEnd: "Read out what was banked, then click the big button.",
     vote: S.tie ? "It's a tie. Ask the strongest player who should go, then click that name." : `${team ? `Ask ${team}` : "Ask everyone"} to vote on ${window.Phones ? "their phones" : "the pass-around phone"}, or click <b>+</b> for each vote you hear. Then click <b>Reveal</b>.`,
     reveal: S.skipped ? "Nobody leaves this time. Click the big button to carry on." : `Say goodbye to <b>${esc(pName(S.elim))}</b>, then click the big button.`,
-    finalIntro: "Choose who goes first, then click <b>Start the head-to-head</b>.",
+    finalIntro: "Choose who goes first, then click <b>Start the 1v1</b>.",
     final: `Read the question out loud to <b>${who}</b>, then click <b>Correct</b> or <b>Wrong</b>.`,
     winner: `<b>${esc(pName(S.winner))}</b> won. Play again, or click <b>All games</b> to switch.`
   }[S.phase] || "";
@@ -2965,7 +2972,7 @@ function hostBar() {
   const inRound = S.phase === "round";
   const last = undo[undo.length - 1];
   return `<div class="hbar">
-    <div class="rd">${S.phase === "final" || S.phase === "finalIntro" ? "Head to head" : S.phase === "winner" ? "Game over" : "Round " + S.round + (TM() && S.settings.teamRounds ? " of " + S.settings.teamRounds : "")}<small>${TM() && S.side ? `<span class="tname-${S.side}">${esc(teamName(S.side))}</span> · ${line().length} in line` : S.double ? "Double round · links ×2" : active().length + " still in"}</small></div>
+    <div class="rd">${S.phase === "final" || S.phase === "finalIntro" ? "The 1v1" : S.phase === "winner" ? "Game over" : "Round " + S.round + (TM() && S.settings.teamRounds ? " of " + S.settings.teamRounds : "")}<small>${TM() && S.side ? `<span class="tname-${S.side}">${esc(teamName(S.side))}</span> · ${line().length} in line` : S.double ? "Double round · links ×2" : active().length + " still in"}</small></div>
     ${inRound ? `<button class="clock ${S.timer.running ? "run" : ""}" id="hclock" data-act="toggleClock" aria-label="Start or pause the clock"><span class="ledwin"><b class="led" id="htime">${mmss(t)}</b></span><span class="st">${S.timer.running ? "Running<br><span class='kbd'>space</span>" : "Paused<br>tap to go"}</span></button>` : ""}
     <div class="stat"><small>Round bank</small><b class="num">${esc(fmt(S.rb))}</b></div>
     ${TM() ? ["a", "b"].map(t => `<div class="stat"><small class="tname-${t}">${esc(teamName(t))}</small><b class="num">${esc(fmt(S.pots[t]))}</b></div>`).join("") : `<div class="stat"><small>Pot</small><b class="num">${esc(fmt(S.total))}</b></div>`}
@@ -2994,7 +3001,7 @@ function miniLadder() {
 }
 function qBlock(label) {
   const q = S.q;
-  return `<div class="who"><span class="lbl">${label}</span><span class="nm lit-cyan">${esc(pName(S.phase === "final" ? S.final.turn : S.turn))}</span></div>
+  return `<div class="who"><span class="lbl">${label}</span><span class="nm lit-cyan">${esc(S.phase === "final" ? fName(S.final.turn) : pName(S.turn))}</span></div>
   <div class="qcard">
     <div class="qmeta"><span class="chip">${esc(CATS[q?.c]?.[0] || "Question")}</span><button class="tbtn" data-act="skipQ">Swap question</button></div>
     <p class="q">${esc(q?.q || "")}</p>
@@ -3014,7 +3021,7 @@ function fixSheet() {
     <p class="note">Every change here can be undone too. If you scored the last answer wrong, Undo is quickest.</p>`;
   if (undo.length) h += `<section><h4>Recent actions</h4><div class="histlist">${undo.slice(-8).reverse().map((u, i) => `<div><span>${esc(u.l)}</span><span>${i === 0 ? "latest" : ""}</span></div>`).join("")}</div>
     <div class="frow"><button class="pick" data-act="undo">Undo latest</button></div></section>`;
-  if (["round", "intro", "final", "finalIntro"].includes(S.phase) && turnIds.length) h += `<section><h4>Who's answering</h4><div class="frow">${turnIds.map(id => `<button class="pick ${id === curTurn ? "on" : ""}" data-fix="setTurn" data-id="${esc(id)}">${esc(pName(id))}</button>`).join("")}</div></section>`;
+  if (["round", "intro", "final", "finalIntro"].includes(S.phase) && turnIds.length) h += `<section><h4>Who's answering</h4><div class="frow">${turnIds.map(id => `<button class="pick ${id === curTurn ? "on" : ""}" data-fix="setTurn" data-id="${esc(id)}">${esc(isFinal ? fName(id) : pName(id))}</button>`).join("")}</div></section>`;
   if (S.phase === "round") h += `<section><h4>Chain</h4><div class="frow">${L.slice(0, -1).map((v, i) => i).concat(L.length - 1).slice(0, L.length).map(i => `<button class="pick ${i === S.chain ? "on" : ""}" data-fix="setChain" data-n="${i}">${i === 0 ? "Empty" : esc(fmt(L[i - 1]))}</button>`).join("")}</div></section>
     <section><h4>Clock</h4><div class="frow"><span class="val num">${mmss(timeLeft())}</span><button class="pick" data-fix="adjClock" data-n="-10">−10s</button><button class="pick" data-fix="adjClock" data-n="10">+10s</button><button class="pick" data-fix="adjClock" data-n="30">+30s</button></div></section>`;
   if (inGame && S.phase !== "winner") h += `<section><h4>Money</h4>${["round", "intro"].includes(S.phase) ? money("adjBank", "Round bank", S.rb) : ""}${TM() && !isFinal ? money("adjPotA", esc(teamName("a")) + " pot", S.pots.a) + money("adjPotB", esc(teamName("b")) + " pot", S.pots.b) : money("adjPot", "Pot", S.total)}</section>`;
@@ -3026,8 +3033,8 @@ function fixSheet() {
   if (["intro", "round", "roundEnd"].includes(S.phase)) jumps.push(`<button class="pick bad" data-confirm="restartRound">Restart this round</button>`);
   if (S.phase === "roundEnd") jumps.push(`<button class="pick" data-fix="reopenRound">Reopen the round (+15s)</button>`);
   if (S.phase === "reveal") jumps.push(`<button class="pick" data-fix="reopenVote">Undo the elimination and recount</button>`);
-  if (TM() && ["intro", "round", "roundEnd", "vote", "reveal"].includes(S.phase)) jumps.push(`<button class="pick" data-confirm="teamEnd">End the game now (bigger pot wins)</button>`);
-  else if (["intro", "roundEnd", "vote", "reveal"].includes(S.phase) && active().length >= 2) jumps.push(`<button class="pick" data-confirm="toFinalIntro">Skip to head-to-head</button>`);
+  if (TM() && ["intro", "round", "roundEnd", "vote", "reveal"].includes(S.phase)) jumps.push(`<button class="pick" data-confirm="teamEnd">Skip to the 1v1</button>`);
+  else if (["intro", "roundEnd", "vote", "reveal"].includes(S.phase) && active().length >= 2) jumps.push(`<button class="pick" data-confirm="toFinalIntro">Skip to 1v1</button>`);
   if (jumps.length) h += `<section><h4>Jump</h4><div class="frow">${jumps.join("")}</div></section>`;
   return h + `</div></div>`;
 }
@@ -3037,8 +3044,8 @@ function teamNext() {
   const tn = t => esc(teamName(t));
   if (S.phase === "roundEnd" && S.side === "a") return `Hand over to ${tn("b")}`;
   if (S.phase === "reveal" && S.side === "a" && S.settings.teamVote && teamLine("b").length >= 2) return `Open ${tn("b")}'s vote`;
-  if (lastRound()) return "See who won";
   if (S.phase === "roundEnd" && S.settings.teamVote) { if (teamLine("a").length >= 2) return `Open ${tn("a")}'s vote`; if (teamLine("b").length >= 2) return `Open ${tn("b")}'s vote`; }
+  if (settled() || lastRound()) return "On to the 1v1";
   return `Set up round ${S.round + 1}`;
 }
 function renderHost() {
@@ -3075,7 +3082,7 @@ function renderHost() {
       h = hostBar() + `<div class="hgrid"><div class="panel">
         <h3>${why}</h3>
         <p class="note">${TM() ? esc(teamName(S.side)) + " banked" : "Banked this round"}: <b class="lit-gold">${esc(fmt(last.rb))}</b>${last.lost ? ` · lost in the unbanked chain: ${esc(fmt(last.lost))}` : ""}. ${TM() ? ["a", "b"].map(t => `${esc(teamName(t))}: <b class="lit-gold">${esc(fmt(S.pots[t]))}</b>`).join(" · ") : `The pot is now <b class="lit-gold">${esc(fmt(S.total))}</b>`}.</p>
-        <button class="big-cta" data-act="toVote">${TM() ? teamNext() : S.double || active().length <= 2 ? "On to the head-to-head" : "Open the vote"}</button>
+        <button class="big-cta" data-act="toVote">${TM() ? teamNext() : S.double || active().length <= 2 ? "On to the 1v1" : "Open the vote"}</button>
         <p class="note">Ended by mistake? Use Undo, or Fix → Reopen the round.</p>
       </div><div class="panel"><h3>Who played how</h3>${playerTable(S.round)}<p class="note">Only you can see this. The big screen does not show who was strongest or weakest.</p></div></div>`; break;
     }
@@ -3096,7 +3103,7 @@ function renderHost() {
       h = hostBar() + `<div class="hgrid"><div class="panel">${TM() ? `<p class="note">Only <b class="tname-${S.side}">${esc(teamName(S.side))}</b> votes now, for one of their own teammates.</p>` : ""}${(S.need || 1) > 1 ? `<p class="note lit-gold" style="font-size:18px"><b>This vote cuts ${S.need} links</b> because last round's vote was skipped. The ${S.need} players with the most votes go, one reveal at a time.</p>` : ""}${S.cutN ? `<p class="note">${S.cutN} of ${S.need} cut so far.</p>` : ""}<h3>The votes <small>${total} of ${ids.length} in · only you can see this</small></h3><p class="note">${window.Phones ? "Phone votes" : "Votes from the pass-around phone"} count by themselves. Voting on paper instead? Tap + for each vote.</p>${rows}
         ${total > ids.length ? `<p class="note lit-red">That's more votes than players. Check the count.</p>` : ""}
         <button class="big-cta" data-act="reveal" ${total || S.cutN ? "" : "disabled"}>Reveal who's out on the big screen</button>
-        ${S.cutN ? "" : `<button class="ghost-cta" data-confirm="skipVote">Skip this vote: nobody leaves, next round's vote cuts ${nextCuts(S.need || 1)}</button>`}</div><div style="display:grid;gap:14px;align-content:start">${tie}${booth}<div class="panel"><h3>Round stats</h3>${playerTable(S.round)}</div></div></div>`; break;
+        ${S.cutN ? "" : `<button class="ghost-cta" data-confirm="skipVote">Skip this vote: nobody leaves, ${lastRound() ? "and the top scorer plays the 1v1" : `next round's vote cuts ${nextCuts(S.need || 1)}`}</button>`}</div><div style="display:grid;gap:14px;align-content:start">${tie}${booth}<div class="panel"><h3>Round stats</h3>${playerTable(S.round)}</div></div></div>`; break;
     }
     case "reveal": {
       const n = active().length;
@@ -3105,29 +3112,30 @@ function renderHost() {
         <button class="big-cta" data-act="revealNext">Reveal the next link out</button>
         <button class="ghost-cta" data-act="reopenVote">Wrong person? Go back to the vote</button></div>
         <div class="panel"><h3>Votes</h3>${line().concat(S.players.filter(p => p.out && p.outRound === S.round && (!TM() || p.team === S.side))).map(p => `<div class="vote-row"><div class="vn">${esc(p.name)}${p.out ? " (out)" : ""}</div><span class="ledwin" style="font-size:34px"><b class="led">${(S.tally || {})[p.id] || 0}</b></span></div>`).join("")}</div></div>`; break; }
-      h = hostBar() + `<div class="hgrid"><div class="panel"><h3>${S.skipped ? `Vote skipped. Nobody leaves${TM() ? " " + esc(teamName(S.side)) : ""}` : esc(pName(S.elim)) + " is out"}</h3>${S.skipped ? `<p class="note">Next round's vote${TM() ? ` for ${esc(teamName(S.side))}` : ""} will cut ${(S.skip?.[skipKey()] || 0) + 1} links (as long as enough players are left).</p>` : ""}
-        ${TM() ? `<p class="note">${esc(teamName(S.side))} has ${line().length} left.</p><button class="big-cta" data-act="nextRound">${teamNext()}</button>` : `<p class="note">${n > 2 ? `${n} players left. Next round is ${mmss(roundSec(S.round + 1) * 1000)}.` : n === 2 ? (S.settings.doubleRound ? "Two left. Next is the double round, then the head-to-head." : "Two left. On to the head-to-head.") : ""}</p>
-        <button class="big-cta" data-act="nextRound">${n === 2 && !S.settings.doubleRound ? "Set up the head-to-head" : n === 2 ? "Set up the double round" : "Set up round " + (S.round + 1)}</button>`}
+      h = hostBar() + `<div class="hgrid"><div class="panel"><h3>${S.skipped ? `Vote skipped. Nobody leaves${TM() ? " " + esc(teamName(S.side)) : ""}` : esc(pName(S.elim)) + " is out"}</h3>${S.skipped && !lastRound() ? `<p class="note">Next round's vote${TM() ? ` for ${esc(teamName(S.side))}` : ""} will cut ${(S.skip?.[skipKey()] || 0) + 1} links (as long as enough players are left).</p>` : ""}
+        ${TM() ? `<p class="note">${esc(teamName(S.side))} has ${line().length} left.${line().length === 1 ? ` <b>${esc(line()[0].name)}</b> plays the 1v1 for them.` : ""}</p><button class="big-cta" data-act="nextRound">${teamNext()}</button>` : `<p class="note">${n > 2 ? `${n} players left. Next round is ${mmss(roundSec(S.round + 1) * 1000)}.` : n === 2 ? (S.settings.bonusRound ? "Two left. Next is the double round, then the 1v1." : "Two left. On to the 1v1.") : ""}</p>
+        <button class="big-cta" data-act="nextRound">${n === 2 && !S.settings.bonusRound ? "Set up the 1v1" : n === 2 ? "Set up the double round" : "Set up round " + (S.round + 1)}</button>`}
         <button class="ghost-cta" data-act="reopenVote">${S.skipped ? "Changed your mind? Go back to the vote" : "Wrong person? Go back to the vote"}</button></div>
         <div class="panel"><h3>Votes</h3>${line().concat(S.players.filter(p => p.id === S.elim)).map(p => `<div class="vote-row"><div class="vn">${esc(p.name)}</div><span class="ledwin" style="font-size:34px"><b class="led">${(S.tally || S.votes)[p.id] || 0}</b></span></div>`).join("")}</div></div>`; break;
     }
     case "finalIntro": {
       const fz = S.final;
-      h = hostBar() + `<div class="hgrid"><div class="panel"><h3>Head to head</h3>
+      h = hostBar() + `<div class="hgrid"><div class="panel"><h3>The 1v1</h3>
         <p class="note">${FINAL_Q} questions each, taking turns. Most right wins the pot of <b class="lit-gold">${esc(fmt(S.total))}</b>. If it's level after ${FINAL_Q} each, it goes to sudden death in pairs.</p>
-        <p class="note">${TM() ? `Both teams finished on ${esc(fmt(S.total))}, so this decides it. Each team can confer before answering. The team named first answers first.` : "Who answers first? The strongest player from the last round goes first by default."}</p>
-        <div class="choice">${fz.p.map((id, i) => `<button class="${i === 0 ? "on" : ""}" ${i === 0 ? "" : 'data-act="swapFirst"'}>${esc(pName(id))}${i === 0 ? " goes first" : ""}</button>`).join("")}</div>
-        <button class="big-cta" data-act="beginFinal">Start the head-to-head</button></div></div>`; break;
+        <p class="note">${TM() ? `The winner takes both pots for their team. No help from teammates.${fz.p.some(fLead) ? ` ${esc(pName(fz.p.find(fLead)))} banked more, so ${esc(fName(fz.p.find(fLead)))} starts one point ahead.` : ""} The first name answers first.` : "Who answers first? The strongest player from the last round goes first by default."}</p>
+        <div class="choice">${fz.p.map((id, i) => `<button class="${i === 0 ? "on" : ""}" ${i === 0 ? "" : 'data-act="swapFirst"'}>${esc(fName(id))}${i === 0 ? " goes first" : ""}</button>`).join("")}</div>
+        ${fz.who ? ["a", "b"].filter(t => teamLine(t).length > 1).map(t => `<p class="note">Who plays for <b class="tname-${t}">${esc(teamName(t))}</b>? The top scorer is picked, but the team can choose.</p><div class="frow">${teamLine(t).map(p => `<button class="pick ${fz.who["t" + t] === p.id ? "on" : ""}" aria-pressed="${fz.who["t" + t] === p.id}" data-fix="setChampion" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>`).join("") : ""}
+        <button class="big-cta" data-act="beginFinal">Start the 1v1</button></div></div>`; break;
     }
     case "final": {
       const fz = S.final;
-      const board = fz.p.map(id => `<div class="vote-row"><div class="vn">${esc(pName(id))}</div><div class="marks">${Array.from({length: Math.max(FINAL_Q, fz.m[id].length)}, (_, i) => { const v = fz.m[id][i]; return `<span class="mk ${v === true ? "y" : v === false ? "n" : ""}">${v === true ? "✓" : v === false ? "✗" : ""}</span>`; }).join("")}</div></div>`).join("");
+      const board = fz.p.map(id => `<div class="vote-row"><div class="vn">${esc(fName(id))}</div><div class="marks">${fLead(id) ? `<span class="mk lead" title="Banked more">+1</span>` : ""}${Array.from({length: Math.max(FINAL_Q, fz.m[id].length)}, (_, i) => { const v = fz.m[id][i]; return `<span class="mk ${v === true ? "y" : v === false ? "n" : ""}">${v === true ? "✓" : v === false ? "✗" : ""}</span>`; }).join("")}</div></div>`).join("");
       h = hostBar() + `<div class="hgrid"><div class="panel">${qBlock(fz.sd ? "Sudden death for" : "Question for")}
         <div class="pad"><button class="key ok" data-final="1">Correct<small>C</small></button><button class="key no" data-final="0">Wrong<small>X</small></button></div></div>
         <div class="panel"><h3>Score${fz.sd ? " · Sudden death" : ""}</h3>${board}<p class="note">Pot: <b class="lit-gold">${esc(fmt(S.total))}</b></p></div></div>`; break;
     }
     case "winner":
-      h = hostBar() + `<div class="hgrid"><div class="panel"><h3>${esc(pName(S.winner))} wins ${esc(fmt(S.total))}</h3>${TM() ? `<p class="note">Final pots: ${["a", "b"].map(t => `${esc(teamName(t))} <b class="lit-gold">${esc(fmt(S.pots[t]))}</b>`).join(" · ")}</p>` : ""}
+      h = hostBar() + `<div class="hgrid"><div class="panel"><h3>${esc(pName(S.winner))} wins ${esc(fmt(S.total))}</h3>${TM() ? `<p class="note">${fPlayer(S.winner) ? `${esc(fName(S.winner))} won the 1v1. ` : ""}The two pots: ${["a", "b"].map(t => `${esc(teamName(t))} <b class="lit-gold">${esc(fmt(S.pots[t]))}</b>`).join(" · ")}</p>` : ""}
         <p class="note">${S.roundLog.length} rounds played. ${used.size} questions asked so far across all games; they won't come up again.</p>
         <button class="big-cta" data-act="newGameKeep">Play again, same players</button>
         <button class="ghost-cta" data-act="newGameFresh">New game with new players</button></div>
@@ -3178,9 +3186,9 @@ function hostLobby() {
       </div>
       <p class="note">Links: ${ladder().map(v => esc(fmt(v))).join(" → ")}</p>
       <label class="tog"><input type="checkbox" id="s-showQ" data-s="showQ" ${st.showQ ? "checked" : ""}> Show the question on the big screen, 3.5 seconds after the last answer</label>
-      ${tm ? `<div class="setg"><label>Rounds (each team plays once per round)<select class="fld" id="s-teamRounds" data-s="teamRounds">${[2, 3, 4, 5, 6, 8, 10, 0].map(v => `<option value="${v}" ${st.teamRounds == v ? "selected" : ""}>${v || "No limit, I'll end it"}</option>`).join("")}</select></label></div>
-      <label class="tog"><input type="checkbox" id="s-teamVote" data-s="teamVote" ${st.teamVote ? "checked" : ""}> After each round, each team votes off its own weakest link (a team never drops below one player)</label>
-      <p class="note">The team with the bigger pot after the last round wins. A tie goes to a ${FINAL_Q}-question head-to-head between the teams.</p>` : `<label class="tog"><input type="checkbox" id="s-doubleRound" data-s="doubleRound" ${st.doubleRound ? "checked" : ""}> Final two play a double-value round before the head-to-head</label>`}
+      ${tm ? `<div class="setg"><label>Most rounds (each team plays once per round)<select class="fld" id="s-teamRounds" data-s="teamRounds">${[2, 3, 4, 5, 6, 8, 10, 0].map(v => `<option value="${v}" ${st.teamRounds == v ? "selected" : ""}>${v || "No limit"}</option>`).join("")}</select></label></div>
+      <label class="tog"><input type="checkbox" id="s-teamVote" data-s="teamVote" ${st.teamVote ? "checked" : ""}> After each round, each team votes off its own weakest link (the last one left plays the 1v1)</label>
+      <p class="note">When each team is down to one player, those two play 1v1 for both pots. The team that banked more starts one point ahead. If the rounds run out first, each team's top scorer plays.</p>` : `<label class="tog"><input type="checkbox" id="s-bonusRound" data-s="bonusRound" ${st.bonusRound ? "checked" : ""}> The last two play a double-value round together before their 1v1</label>`}
       <h3>Question topics</h3>
       <div class="cats">${Object.entries(CATS).map(([k, [n]]) => `<button class="cat ${st.cats[k] ? "on" : ""}" data-cat="${k}" aria-pressed="${!!st.cats[k]}">${n}</button>`).join("")}</div>
       <p class="note">${qLoaded ? `<b class="num">${unused.toLocaleString()}</b> questions you haven't used yet. Anything asked is remembered so it never comes up again.` : "Loading questions…"}</p>
@@ -3388,7 +3396,7 @@ function renderScreen() {
         ${LOGO.replace("<svg", '<svg style="width:calc(var(--u)*14)"')}
         <div class="huge">${titleHTML(S.title)}</div>
         ${S.series?.games ? `<div class="kicker">Game ${S.series.games + 1} of tonight's series${seriesRows()[0] ? ` · ${esc(seriesRows()[0].name)} leads with ${seriesRows()[0].w} win${seriesRows()[0].w === 1 ? "" : "s"}` : ""}</div>` : ""}
-        <div class="sub">${ps.length && TM() ? `<b class="tname-a">${esc(teamName("a"))}</b> vs <b class="tname-b">${esc(teamName("b"))}</b>. Each team builds its own chain. Bigger pot wins.` : ps.length ? `<b>${ps.length} contestants</b> in tonight's line. Answer in a row to build the chain. Bank before it snaps.` : "Waiting for the host to set up the line."}</div>
+        <div class="sub">${ps.length && TM() ? `<b class="tname-a">${esc(teamName("a"))}</b> vs <b class="tname-b">${esc(teamName("b"))}</b>. Each team builds its own chain and votes out its own. The last one from each side plays 1v1 for both pots.` : ps.length ? `<b>${ps.length} contestants</b> in tonight's line. Answer in a row to build the chain. Bank before it snaps.` : "Waiting for the host to set up the line."}</div>
       </div></div>${ps.length ? podsHTML(null, TM() ? {list: ["a", "b"].flatMap(t => ps.filter(p => p.team === t))} : {}) : ""}</div>`; break;
     }
     case "intro":
@@ -3423,7 +3431,7 @@ function renderScreen() {
         <div class="kicker">${TM() ? `<span class="tname-${S.side}">${esc(teamName(S.side))}</span> · round ${S.round}` : `Round ${S.round} · pot ${esc(fmt(S.total))}`}</div>
         <div class="huge slam">${(S.need || 1) > 1 ? `<span class="lit-ice">Cut ${S.need === 2 ? "two" : S.need}</span> <span class="lit-red">links</span>` : `<span class="lit-ice">Cut a</span> <span class="lit-red">link</span>`}</div>
         ${(S.need || 1) > 1 ? `<div class="sub">Last vote was skipped, so the <b>${S.need}</b> with the most votes go.</div>` : ""}
-        <div class="sub">${TM() ? `${esc(teamName(S.side))}, vote on the phone for the teammate you want out.` : "Vote on the phone for the player you want out of the chain."} <b>No conferring.</b></div>
+        <div class="sub">${TM() ? `${esc(teamName(S.side))}, vote on the phone for the teammate you want out. The last one left plays the other team <b>1v1 for both pots</b>.` : `Vote on the phone for the player you want out. Only the last two play <b>1v1 for the pot</b>.`}</div>
         ${S.ballotsIn ? `<div class="votesin">${line().map((p, i) => `<i class="${i < S.ballotsIn ? "on" : ""}"></i>`).join("")}<span>${S.ballotsIn} of ${line().length} votes in</span></div>` : ""}
       </div></div>${podsHTML(null, {list: line()})}</div>`; break;
     case "reveal": {
@@ -3431,31 +3439,31 @@ function renderScreen() {
       if (S.skipped) { body = `<div class="stage full"><div class="main" style="grid-template-rows:1fr"><div class="hero">
         <div class="kicker">No one leaves${TM() ? " " + esc(teamName(S.side)) : ""}</div>
         <div class="huge slam"><span class="lit-ice">Vote</span> <span class="lit-gold">skipped</span></div>
-        <div class="sub">The chain holds for now. ${(n => `Next round's vote cuts <b>${n}</b> link${n === 1 ? "" : "s"}.`)(nextCuts(S.skip?.[skipKey()] || 0))}</div>
+        <div class="sub">The chain holds for now. ${lastRound() ? "The top scorer plays the 1v1." : (n => `Next round's vote cuts <b>${n}</b> link${n === 1 ? "" : "s"}.`)(nextCuts(S.skip?.[skipKey()] || 0))}</div>
       </div></div>${podsHTML(null, {list: line()})}</div>`; break; }
       body = `<div class="stage full"><div class="main" style="grid-template-rows:1fr"><div class="hero">
         <div class="kicker">${(S.cutN || 1) > 1 ? "And the next link to go" : "The chain breaks at"}</div>
         <svg class="openlink" viewBox="0 0 180 90" aria-hidden="true"><path d="M86 16H42a29 29 0 0 0 0 58h44" fill="none" stroke="#131313" stroke-width="13" stroke-linecap="round"/><path class="half" d="M94 16h30a29 29 0 0 1 0 58H94" fill="none" stroke="#B02A2F" stroke-width="13" stroke-linecap="round"/></svg><div class="huge lit-red slam late">${esc(pName(S.elim))}</div>
-        <div class="sub">${TM() ? `Leave ${esc(teamName(S.side))}. ${line().length} remain on the team.` : `Leave the line. ${active().length} remain.`}</div>
+        <div class="sub">${TM() ? `Leave ${esc(teamName(S.side))}. ${line().length === 1 ? `<b>${esc(line()[0].name)}</b> plays the 1v1.` : `${line().length} remain on the team.`}` : `Leave the line. ${active().length === 2 ? "The last two play 1v1 for the pot." : `${active().length} remain.`}`}</div>
       </div></div>${podsHTML(null, {list: ps, tally: !!S.settings.showTally, hit: S.elim})}</div>`; break;
     }
     case "finalIntro": {
       const [a, b] = S.final.p;
       body = `<div class="stage full"><div class="main" style="grid-template-rows:1fr"><div class="hero">
-        <div class="kicker">${TM() ? `Dead level on ${esc(fmt(S.total))} each · tie-break` : `Playing for ${esc(fmt(S.total))}`}</div>
-        <div class="huge slam"><span class="lit-ice">Head to</span> <span class="lit-cyan">head</span></div>
-        <div class="versus"><div class="huge lit-ice">${esc(pName(a))}</div><em>vs</em><div class="huge lit-ice">${esc(pName(b))}</div></div>
-        <div class="sub">${FINAL_Q} questions each${TM() ? ", teams can confer" : ""}. Most right ${TM() ? "wins the game" : "takes the pot"}. Level after ${FINAL_Q}? <b>Sudden death.</b></div>
+        <div class="kicker">Playing for ${TM() ? "both pots · " : ""}${esc(fmt(S.total))}</div>
+        <div class="huge slam"><span class="lit-ice">1</span><span class="lit-cyan">v</span><span class="lit-ice">1</span></div>
+        <div class="versus">${[a, b].map(id => `<div class="huge lit-ice">${esc(fName(id))}${TM() ? `<small class="tname-${id[1]}">${esc(pName(id))}</small>` : ""}</div>`).join("<em>vs</em>")}</div>
+        <div class="sub">${FINAL_Q} questions each${TM() ? ", no help from teammates" : ""}. ${S.final.p.some(fLead) ? `${esc(pName(S.final.p.find(fLead)))} banked more, so ${esc(fName(S.final.p.find(fLead)))} <b>starts one ahead</b>.` : `Most right takes ${TM() ? "both pots" : "the pot"}.`} Level after ${FINAL_Q}? <b>Sudden death.</b></div>
       </div></div></div>`; break;
     }
     case "final": {
       const fz = S.final; const marks = JSON.stringify(fz.m);
       const prevM = lastMarks ? JSON.parse(lastMarks) : null; lastMarks = marks;
-      const rows = fz.p.map(id => `<div class="row ${id === fz.turn ? "cur" : ""}"><div class="n ${id === fz.turn ? "lit-cyan" : "lit-ice"}">${esc(pName(id))}</div><div class="lamps">${Array.from({length: Math.max(FINAL_Q, fz.m[id].length + (fz.sd ? 1 : 0))}, (_, i) => { const v = fz.m[id][i]; const isNewLamp = prevM && v !== undefined && (prevM[id] || []).length === i; return `<span class="lamp ${v === true ? "y" : v === false ? "n" : ""} ${isNewLamp ? "new" : ""}">${v === true ? "✓" : v === false ? "✕" : ""}</span>`; }).join("")}</div></div>`).join("");
+      const rows = fz.p.map(id => `<div class="row ${id === fz.turn ? "cur" : ""}"><div class="n ${id === fz.turn ? "lit-cyan" : "lit-ice"}">${esc(fName(id))}${TM() ? `<small class="tname-${id[1]}">${esc(pName(id))}</small>` : ""}</div><div class="lamps">${fLead(id) ? `<span class="lamp lead">+1</span>` : ""}${Array.from({length: Math.max(FINAL_Q, fz.m[id].length + (fz.sd ? 1 : 0))}, (_, i) => { const v = fz.m[id][i]; const isNewLamp = prevM && v !== undefined && (prevM[id] || []).length === i; return `<span class="lamp ${v === true ? "y" : v === false ? "n" : ""} ${isNewLamp ? "new" : ""}">${v === true ? "✓" : v === false ? "✕" : ""}</span>`; }).join("")}</div></div>`).join("");
       body = `<div class="stage full"><div class="main">
-        <div class="topline"><div class="rtag"><small>${fz.sd ? "Sudden death" : "Head to head"}</small><b class="lit-ice">For <span class="lit-gold">${esc(fmt(S.total))}</span></b></div></div>
+        <div class="topline"><div class="rtag"><small>${fz.sd ? "Sudden death" : "1v1"}</small><b class="lit-ice">For <span class="lit-gold">${esc(fmt(S.total))}</span></b></div></div>
         <div class="h2h">${rows}</div>
-        ${qbarHTML(S.q, pName(fz.turn) + " · " + (CATS[S.q?.c]?.[0] || ""), qChanged || hold.revealed, hold.held)}
+        ${qbarHTML(S.q, fName(fz.turn) + " · " + (CATS[S.q?.c]?.[0] || ""), qChanged || hold.revealed, hold.held)}
       </div></div>`;
       if (fresh) { overlay = flashHTML(f); shake = isNew && f.k === "wrong"; }
       break;
@@ -3464,7 +3472,7 @@ function renderScreen() {
       body = `<div class="stage full"><div class="main" style="grid-template-rows:1fr"><div class="hero">
         <div class="kicker">${TM() ? "The winning team" : "Unbroken"}</div>
         <div class="huge lit-gold slam" style="font-size:calc(var(--u)*${Math.min(14, 14 * 9 / Math.max(9, pName(S.winner).length)).toFixed(2)})">${esc(pName(S.winner))}</div>
-        <div class="sub">${TM() ? `win with <b>${esc(fmt(S.total))}</b>${S.pots.a !== S.pots.b ? ` to <b>${esc(fmt(Math.min(S.pots.a, S.pots.b)))}</b>` : " after a tie-break"}.` : `takes the pot of <b>${esc(fmt(S.total))}</b>.`}${S.series?.games > 1 ? ` That's <b>${S.series.p?.[S.winner]?.w || 1}</b> win${(S.series.p?.[S.winner]?.w || 1) === 1 ? "" : "s"} tonight after ${S.series.games} games.` : ""}</div>
+        <div class="sub">${TM() ? `${fPlayer(S.winner) ? `<b>${esc(fName(S.winner))}</b> won the 1v1. ` : ""}They take both pots, <b>${esc(fmt(S.total))}</b>.` : `takes the pot of <b>${esc(fmt(S.total))}</b>.`}${S.series?.games > 1 ? ` That's <b>${S.series.p?.[S.winner]?.w || 1}</b> win${(S.series.p?.[S.winner]?.w || 1) === 1 ? "" : "s"} tonight after ${S.series.games} games.` : ""}</div>
       </div></div>${S.series?.games > 1 ? `<div class="pods">${seriesRows().slice(0, 6).map(r => `<div class="pod ${r.id === S.winner ? "cur" : ""}"><span class="ledwin tal"><b class="led gold">${r.w}</b></span><div class="plate"><span>${esc(r.name)}</span></div><div class="base"></div></div>`).join("")}</div>` : ""}</div>`; break;
   }
   if (S.phase !== "final") lastMarks = "";
@@ -4963,7 +4971,7 @@ window.Play = (() => {
     else if (t === "draw") b = `<h2>${esc(c.h)}</h2><p class="note">${esc(c.p || "")}</p><canvas class="ink" id="ink" width="1024" height="1024" role="img" aria-label="Drawing area. Draw with a finger or the mouse."></canvas><div class="inkbar"><button class="ghost-cta" data-ink="undo">Undo</button><button class="ghost-cta" data-ink="clear">Clear</button></div><button class="big-cta" data-ink="send">Done drawing</button>`;
     else if (t === "choose") b = `<h2>${esc(c.h)}</h2>${c.p ? `<p class="note">${esc(c.p)}</p>` : ""}<div class="vlist">${list(c.opts).map(([i, x]) => `<button class="vbtn" data-opt="${esc(i)}">${esc(x)}</button>`).join("")}</div>`;
     else if (t === "pick") b = `<div class="panel"><h2>Which one is you?</h2><p class="note">Tap your own name.</p>${opts(list(c.opts))}</div>`;
-    else if (t === "vote") { const who = list(c.opts).find(o => o[0] === sel); b = who ? `<div class="panel"><h2>Vote ${esc(who[1])} out?</h2><button class="big-cta" data-ok>Cast my vote</button>${back}</div>` : `<div class="panel"><h2>Who should leave ${c.team ? "your team" : "the line"}?</h2>${opts(list(c.opts), "out")}</div>`; }
+    else if (t === "vote") { const who = list(c.opts).find(o => o[0] === sel); b = who ? `<div class="panel"><h2>Vote ${esc(who[1])} out?</h2><button class="big-cta" data-ok>Cast my vote</button>${back}</div>` : `<div class="panel"><h2>Who should leave ${c.team ? "your team" : "the line"}?</h2>${c.p ? `<p class="note">${esc(c.p)}</p>` : ""}${opts(list(c.opts), "out")}</div>`; }
     else if (c.over) b = `<div class="panel"><h2>${c.place === 1 ? (c.tied ? "You tied for first" : "You won") : `You came ${c.tied ? "joint " : ""}${nth(c.place)}`}</h2><p class="note">Out of ${+c.of} players, with ${+c.pts} point${+c.pts === 1 ? "" : "s"}.</p></div>`;
     else b = `<div class="panel">${Number.isInteger(c.diver) ? `<div class="airpic big">${diverSVG(c.diver, c.mood === "out" ? "out" : "calm")}</div>` : ""}<h2>${esc(c.h)}</h2>${c.mine ? `<p class="mine">${esc(c.mine)}</p>` : ""}<p class="note">${esc(c.p)}</p></div>`;
     app.dataset.g = GAMES[c?.g] ? c.g : ""; // the phone takes the colour of the game being played
@@ -5038,8 +5046,8 @@ const HOW = (() => {
     ll: [
       {h: "Answer in turn, build the chain", p: "One at a time, you get a quick question. Every right answer in a row makes the chain worth more.", say: "I'll read a question to one person at a time. Get it right and the chain grows, and each link is worth more than the last one.", v: row(box("10"), to, box("30"), to, box("70"), to, box("130", "on"))},
       {h: "Say \"Bank\" to keep the points", p: "Say it before your question is read. One wrong answer snaps the chain, and anything you didn't bank is gone.", say: "Shout \"Bank\" before I start reading and the points are safe. If you get one wrong first, we lose the whole chain. So do you risk it, or bank it?", v: row(box("70"), to, box("Bank", "gold"), `<span class="hv-or">or</span>`, box("Wrong", "bad"), to, box("0"))},
-      {h: "Then vote someone out", p: `When the clock stops, everyone secretly votes on ${phone} for who should leave.`, say: "After each round you vote someone out. Maybe the weakest player, maybe your biggest rival. In team mode, each team votes out one of its own.", v: row(tel("Ana", "Ben", "Cat"), to, box("Ben is out", "bad"))},
-      {h: "Last two go head to head", p: "Five questions each. Most right answers takes the pot. If it's level, it's sudden death.", say: "When two people are left, they get five questions each. The winner takes every point the group banked all game.", v: row(box("Ana", "on"), `<span class="hv-or">vs</span>`, box("Cat", "on"), to, box("The pot", "gold"))}
+      {h: "Then vote someone out", p: `When the clock stops, everyone secretly votes on ${phone} for who should leave.`, say: "After each round you vote someone out. Maybe the weakest player, maybe your biggest rival. In team mode, each team votes out one of its own, so keep the player you want in the 1v1.", v: row(tel("Ana", "Ben", "Cat"), to, box("Ben is out", "bad"))},
+      {h: "The last two play 1v1", p: "Five questions each for the whole pot. With two teams, the last player from each side plays for both pots.", say: "When two people are left, they get five questions each, and the winner takes every point banked all game. With two teams, it's the last one from each side, and the team that banked more starts one point ahead.", v: row(box("Ana", "on"), `<span class="hv-or">vs</span>`, box("Cat", "on"), to, box("The pot", "gold"))}
     ],
     links: [
       {h: "Every word joins the next", p: "Each word makes a phrase with the word below it: snowball, then ballroom.", say: "This is a ladder of words. Each one goes with the next to make a word or phrase you know. Snow, ball. Ball, room.", v: row(stack(word("SNOW", 4), word("BALL", 4), word("ROOM", 4)))},
