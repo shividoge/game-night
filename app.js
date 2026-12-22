@@ -2715,7 +2715,7 @@ function seriesTable() {
 }
 const A = {
   startGame() {
-    S.players = S.players.filter(p => p.name.trim()).map(p => ({...p, name: p.name.trim(), members: (p.members || "").trim(), out: false, outRound: null}));
+    S.players = S.players.filter(p => p.name.trim()).map(p => ({...p, name: p.name.trim(), members: (p.members || "").trim(), voted: false, out: false, outRound: null}));
     if (S.players.length < 2) return toast("Add at least two contestants.");
     if (TM()) { S.players.forEach((p, i) => { if (p.team !== "a" && p.team !== "b") p.team = i % 2 ? "b" : "a"; }); if (!teamLine("a").length || !teamLine("b").length) return toast("Each team needs at least one player."); }
     dropBallots(S.old); S.old = null; S.round = 1; S.total = 0; S.pots = {a: 0, b: 0}; S.skip = {}; S.calls = {}; S.need = 1; S.cutN = 0; S.skipped = false; S.stats = {}; S.roundLog = []; S.double = false; S.final = null; S.winner = null; S.gid = uid();
@@ -2784,8 +2784,8 @@ const A = {
     if (top.length > 1) { S.tie = top; return; }
     A.eliminate(top[0]);
   },
-  eliminate(id) { const p = pById(id); if (!p || p.out) return; p.out = true; p.outRound = S.round; S.elim = id; S.cutN = (S.cutN || 0) + 1; S.skipped = false; S.tie = null; S.phase = "reveal"; S.flash = {k: "elim", at: now(), who: id}; },
-  reopenVote() { const p = pById(S.elim); if (p) { p.out = false; p.outRound = null; S.cutN = Math.max(0, (S.cutN || 1) - 1); } if (S.skipped) { S.skip[skipKey()] = Math.max(0, (S.skip[skipKey()] || 0) - (S.need || 1)); S.skipped = false; } S.elim = null; if (!S.cutN) S.tally = null; S.phase = "vote"; S.flash = null; },
+  eliminate(id) { const p = pById(id); if (!p || p.out) return; p.out = p.voted = true; p.outRound = S.round; S.elim = id; S.cutN = (S.cutN || 0) + 1; S.skipped = false; S.tie = null; S.phase = "reveal"; S.flash = {k: "elim", at: now(), who: id}; },
+  reopenVote() { const p = pById(S.elim); if (p) { p.out = p.voted = false; p.outRound = null; S.cutN = Math.max(0, (S.cutN || 1) - 1); } if (S.skipped) { S.skip[skipKey()] = Math.max(0, (S.skip[skipKey()] || 0) - (S.need || 1)); S.skipped = false; } S.elim = null; if (!S.cutN) S.tally = null; S.phase = "vote"; S.flash = null; },
   revealNext() { if (S.phase !== "reveal" || (S.cutN || 0) >= (S.need || 1)) return; S.phase = "vote"; S.elim = null; S.flash = null; A.reveal(); },
   skipVote() {
     if (S.phase !== "vote" || S.cutN) return;
@@ -2859,7 +2859,7 @@ const A = {
     if (S.timer.running) S.timer.endsAt = Math.max(now() + 1000, S.timer.endsAt + sec * 1000);
     else S.timer.left = Math.max(0, S.timer.left + sec * 1000);
   },
-  revive(id) { const p = pById(id); if (!p) return; p.out = false; p.outRound = null; if (S.round) stat(S.round, id); if (S.elim === id && S.phase === "reveal") { S.cutN = Math.max(0, (S.cutN || 0) - 1); if (!S.cutN) S.tally = null; S.elim = null; S.phase = "vote"; } },
+  revive(id) { const p = pById(id); if (!p) return; p.out = p.voted = false; p.outRound = null; if (S.round) stat(S.round, id); if (S.elim === id && S.phase === "reveal") { S.cutN = Math.max(0, (S.cutN || 0) - 1); if (!S.cutN) S.tally = null; S.elim = null; S.phase = "vote"; } },
   remove(id) { const p = pById(id); if (!p || p.out) return; if (TM() ? teamLine(p.team).length <= 1 : active().length <= 2) return toast(TM() ? "Each team needs at least one player." : "Two players must stay in for the 1v1."); p.out = true; p.outRound = S.round; if (S.turn === id) nextTurn();
     if (S.phase === "vote") { // nobody left to spare: end the vote instead of cutting the last pair
       const spare = line().length - (TM() ? 1 : 2); S.tie = null;
@@ -3719,7 +3719,7 @@ return {
   timedOut: () => S.phase === "roundEnd" && S.endReason === "time",
   result() { // for the night's leaderboard: the winner, then the other finalist, then whoever lasted longest
     if (S.phase !== "winner" || !S.gid) return null; const tm = TM(), side = pById(S.winner)?.team || String(S.winner)[1];
-    return {k: S.gid, team: tm, rows: S.players.filter(p => p.name.trim()).flatMap(p => (!tm && p.members ? p.members.split(",") : [p.name]).map(n => ({n: n.trim(), by: p.id, s: tm ? +(p.team === side) : p.id === S.winner ? 1e6 : p.out ? p.outRound || 1 : 1e5})))};
+    return {k: S.gid, team: tm, rows: S.players.filter(p => p.name.trim()).flatMap(p => (!tm && p.members ? p.members.split(",") : [p.name]).map(n => ({n: n.trim(), by: p.id, s: tm ? +(p.team === side) : p.id === S.winner ? 1e6 : p.out ? p.outRound || 1 : 1e5, w: {brain: Object.values(S.stats).reduce((n, r) => n + (r?.[p.id]?.c || 0), 0) + (S.final?.p || []).filter(id => fPlayer(id)?.id === p.id).flatMap(id => S.final.m?.[id] || []).filter(Boolean).length, out: +!!(p.out && p.voted)}})))};
   },
   resume: () => S.phase !== "lobby" && S.phase !== "winner"
 };
@@ -4704,14 +4704,35 @@ SFX.ding = () => { tone({f: 1046.5, dur: 1.2, g: .2, wet: .4}); tone({f: 1568, d
 SFX.strike = () => { [98, 103.8, 146.8].forEach(f => tone({f, type: "square", dur: .75, g: .09, filt: {f: 1800, f2: 700}, wet: .2})); tone({f: 55, dur: .5, g: .4, wet: 0}); noise({dur: .3, g: .25, filt: {type: "lowpass", f: 800}, wet: .2}); };
 /* ================= the night's leaderboard: every finished game adds up, by player name ================= */
 const nth = n => { n = +n || 0; return n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); };
+const times = n => n === 2 ? "twice" : `${n} times`;
 const NightRules = {
   QUIET: 12 * 36e5, // this long without a finished game means it's a new night
-  blank: at => ({gs: [], skip: [], end: false, at}),
+  // what each award counts, the fewest that earns it, the game whose colour it wears (if one game earned it), and how to say it. Shown in this order.
+  AWARDS: [
+    ["out", "Most voted out", 2, "ll", v => `Voted out ${times(v)}`],
+    ["second", "So close", 2, "", v => `2nd place ${times(v)}`],
+    ["wordy", "Never lost for words", 5, "sub", v => `${v} answers in Low Air`],
+    ["guess", "Best guesser", 2, "bp", v => `Closest ${times(v)} in Ballpark`],
+    ["brain", "Biggest brain", 3, "ll", v => `${v} right answers in Loosest Link`],
+    ["eye", "Sharpest eye", 3, "sk", v => `Not fooled ${times(v)}`],
+    ["artist", "Best artist", 2, "pc", v => `${v} votes in Broken Pencil`],
+    ["star", "Main character", 3, "ww", v => `Picked ${times(v)} in Who Would`],
+    ["funny", "Funniest", 3, "ha", v => `${v} votes in Last Laugh`],
+    ["liar", "Best liar", 3, "wb", v => `${v} friends fooled`]
+  ],
+  counts: w => Object.fromEntries(NightRules.AWARDS.map(([a]) => [a, w?.[a]]).filter(x => Number.isFinite(x[1]))), // always in one order, so equal results compare equal
+  // the most of something wins it. Up to three can share; more than that, or everyone in the room, and it isn't special.
+  awards(night) {
+    const bare = () => Object.create(null), all = bare(), names = bare(); // a player can be called "constructor"
+    for (const x of night.gs) if (!x.off) for (const {n, p, w} of x.rows) { const k = NightRules.key(n); names[k] ??= n; for (const [a, v] of Object.entries({...w, second: +(p === 2)})) (all[a] ||= bare())[k] = (all[a][k] || 0) + v; }
+    return NightRules.AWARDS.flatMap(([a, title, least, g, say]) => { const c = all[a] || {}, top = Math.max(0, ...Object.values(c)), who = Object.keys(c).filter(k => c[k] === top); return top >= least && who.length < Math.min(4, Object.keys(names).length) ? [{title, g, names: who.map(k => names[k]), text: say(top) + (who.length > 1 ? " each" : "")}] : []; });
+  },
+  blank: at => ({gs: [], skip: [], end: false, aw: 0, at}), // aw is the award on the TV, counting from 1
   stale: (night, at) => night.gs.length > 0 && at - night.at > NightRules.QUIET,
   next: (night, at, also = []) => ({...NightRules.blank(at), skip: [...night.skip, ...night.gs.map(x => x.k), ...also].slice(-200)}), // finished games can come back through Undo, so they stay out
   key: n => String(n).normalize("NFKC").toLowerCase().trim(),
-  // 3, 2 and 1 for the top three, ties share the place. In a team game everyone on the winning side gets 3. by names a seat people share.
-  points: (rows, team) => rows.map(({n, s}) => { const place = 1 + new Set(rows.filter(r => r.s > s).map(r => r.by ?? r.n)).size; return {n, p: s > 0 && (!team || place === 1) ? Math.max(0, 4 - place) : 0}; }),
+  // 3, 2 and 1 for the top three, ties share the place. In a team game everyone on the winning side gets 3. People who shared a seat have the same `by`.
+  points: (rows, team) => rows.map(({n, s, w}) => { const place = 1 + new Set(rows.filter(r => r.s > s).map(r => r.by ?? r.n)).size; return {n, p: s > 0 && (!team || place === 1) ? Math.max(0, 4 - place) : 0, w: NightRules.counts(w)}; }),
   // r is what a finished game reports: k names that one game, so a corrected result replaces the old one
   add(night, g, r, at) {
     const key = x => NightRules.key(x.n), best = [...r.rows].sort((a, b) => b.s - a.s), named = r.rows.filter(x => key(x) && best.find(y => key(y) === key(x)) === x); // one name scores once
@@ -4719,7 +4740,7 @@ const NightRules = {
     const rows = NightRules.points(named, r.team), old = night.gs.find(x => x.k === r.k);
     if (old) return JSON.stringify(old.rows) === JSON.stringify(rows) ? night : {...night, gs: night.gs.map(x => x === old ? {...x, rows} : x)};
     const keep = NightRules.stale(night, at) ? NightRules.next(night, at) : night;
-    return {...keep, gs: [...keep.gs, {k: r.k, g, rows, off: false}], end: false, at};
+    return {...keep, gs: [...keep.gs, {k: r.k, g, rows, off: false}], end: false, aw: 0, at};
   },
   table(night) {
     const all = new Map();
@@ -4729,7 +4750,7 @@ const NightRules = {
   },
   sane(x) { // it may come back from storage or another window
     const arr = v => Array.isArray(v) ? v : [];
-    return {gs: arr(x?.gs).filter(g => g?.k && typeof g.g === "string").map(g => ({k: String(g.k), g: g.g, off: !!g.off, rows: arr(g.rows).filter(r => typeof r?.n === "string" && Number.isFinite(r.p)).map(({n, p}) => ({n, p}))})), skip: arr(x?.skip).map(String), end: !!x?.end, at: +x?.at || 0};
+    return {gs: arr(x?.gs).filter(g => g?.k && typeof g.g === "string").map(g => ({k: String(g.k), g: g.g, off: !!g.off, rows: arr(g.rows).filter(r => typeof r?.n === "string" && Number.isFinite(r.p)).map(({n, p, w}) => ({n, p, w: NightRules.counts(w)}))})), skip: arr(x?.skip).map(String), end: !!x?.end, aw: Number.isInteger(x?.aw) ? x.aw : 0, at: +x?.at || 0};
   }
 };
 /* ================= phone link: players' phones talk to the host through free public relays (MQTT over WebSocket).
@@ -5387,7 +5408,7 @@ window.SUB = (() => {
   return {
     show(v) { curView = v; sceneKey = ""; if (v === "host") { if (live() && !S.hold) pause(); if (!BANK.length) fetch("air.json").then(r => r.json()).then(r => { BANK = r; render(); }).catch(() => toast("Couldn't load the categories.")); } render(); if (!connected) { connected = true; connect(v); } },
     hide() { if (curView === "host") pause(); curView = ""; app.innerHTML = ""; FX.stopConfetti(true); },
-    result: () => S.phase === "over" && S.gid ? {k: S.gid, rows: S.ps.map(p => ({n: p.name, s: p.id === S.win ? 1e6 : p.outAt || 0}))} : null, // whoever lasted longest
+    result: () => S.phase === "over" && S.gid ? {k: S.gid, rows: S.ps.map(p => ({n: p.name, s: p.id === S.win ? 1e6 : p.outAt || 0, w: {wordy: p.said}}))} : null, // whoever lasted longest
     cheer: () => S.phase !== "lobby", seats: () => S.ps.filter(p => p.name.trim()).map(p => ({id: p.id, name: p.name})), lobby: () => S.phase === "lobby", card, input,
     addSeat: name => { let p = S.ps.find(x => !x.name.trim() && document.activeElement?.id !== "dn-" + x.id); if (!p) { if (S.ps.length >= MAX_DIVERS) return null; S.ps.push(p = blank()); } p.name = name; commit(); return p.id; },
     played: () => S.past.length, forget() { S.past = []; commit(); },
@@ -5407,7 +5428,8 @@ function roundGame({slot, title, data, fresh, phases, onTick, oneRound, turn}) {
   const keyOf = x => hash(normKey(JSON.stringify(x))); // remembered by what it says, so adding questions later never shuffles the memory
   G.draw = () => { let av = bank.filter(x => !used.has(keyOf(x))); if (!av.length) { used = new Set([...used].slice(-Math.floor(bank.length / 2))); av = bank.filter(x => !used.has(keyOf(x))); /* the latest half stays out, so nothing repeats within a game */ toast("You've played every one of these, so they're starting again.", 6000); } const x = av[Math.floor(Math.random() * av.length)]; used.add(keyOf(x)); lsSet(slot + "-used", [...used]); return x; };
   G.timer = sec => { G.S.endsAt = now() + sec * 1000; G.S.k = uid(); };
-  G.newGame = () => { G.S.players.forEach(p => p.score = 0); G.S.round = 1; G.S.gid = uid(); };
+  G.newGame = () => { G.S.players.forEach(p => { p.score = 0; p.w = {}; }); G.S.round = 1; G.S.gid = uid(); };
+  G.credit = (id, what) => { const p = G.P(id); if (p) (p.w ||= {})[what] = (p.w[what] || 0) + 1; }; // for the awards at the end of the night
   G.startOver = () => { G.S = {...base(G.S), rev: G.S.rev}; G.commit(); };
   G.arm = (b, text) => { if (b.dataset.armed) return true; b.dataset.armed = 1; b.textContent = text; setTimeout(() => { if (b.isConnected) G.render(); }, 2500); return false; };
   G.board = (pts) => `<table class="ptable"><thead><tr><th>Player</th><th class="n">This round</th><th class="n">Total</th></tr></thead><tbody>${[...G.S.players].sort((a, b) => b.score - a.score).map(p => `<tr><td>${esc(p.name)}</td><td class="n">${pts && pts[p.id] != null ? "+" + pts[p.id] : ""}</td><td class="n">${p.score}</td></tr>`).join("")}</tbody></table>`;
@@ -5438,7 +5460,7 @@ function roundGame({slot, title, data, fresh, phases, onTick, oneRound, turn}) {
     seats: () => G.S.players.map(p => ({id: p.id, name: p.name})), lobby: () => G.S.phase === "lobby",
     played: () => data ? used.size : null, forget() { used.clear(); lsSet(slot + "-used", []); },
     undo(id, k) { const t = asked(); if (view !== "host" || !t || t.fix === false || k !== G.S.k || t.m[id] == null) return; delete t.m[id]; G.commit(); }, // a player changes their mind before time's up
-    result: () => G.S.phase === "over" && G.S.gid ? {k: G.S.gid, rows: G.S.players.map(p => ({n: p.name, s: p.score}))} : null,
+    result: () => G.S.phase === "over" && G.S.gid ? {k: G.S.gid, rows: G.S.players.map(p => ({n: p.name, s: p.score, w: p.w}))} : null,
     cheer: () => G.S.phase !== "lobby",
     extra(id) { // the same on every phone: how you're doing, and who the room is waiting for
       const S = G.S, me = G.P(id), t = asked(), x = {}; if (!me || S.phase === "lobby") return x;
@@ -5467,7 +5489,7 @@ window.BP = (() => {
     phases: {host, tv, act(a) { if (a === "start") start(); if (a === "reveal") reveal(); if (a === "next") next(); }}});
   function ask() { const S = G.S, r = G.draw(); S.q = {q: r[0], a: +r[1], u: r[2] || ""}; S.ans = {}; S.res = null; S.phase = "ask"; G.timer(S.sec); G.commit(); }
   function start() { if (!G.S.players.length) return toast("Players join from their phones first."); if (!G.ready()) return toast("Questions are still loading."); G.newGame(); ask(); }
-  function reveal() { const S = G.S; if (S.phase !== "ask") return; S.res = R.score(S.q.a, S.ans); for (const p of S.players) p.score += S.res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); }
+  function reveal() { const S = G.S; if (S.phase !== "ask") return; S.res = R.score(S.q.a, S.ans); const best = Math.max(...Object.values(S.res)); for (const id in S.res) if (S.res[id] === best) G.credit(id, "guess"); for (const p of S.players) p.score += S.res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); }
   function next() { const S = G.S; if (S.round >= S.rounds) { S.phase = "over"; S.endsAt = 0; return G.commit(); } S.round++; ask(); }
   function host() {
     const S = G.S, top = () => [...S.players].sort((a, b) => b.score - a.score)[0];
@@ -5521,7 +5543,7 @@ window.WB = (() => {
   function start() { if (G.S.players.length < 2) return toast("Word Bluff needs at least two players."); if (!G.ready()) return toast("Words are still loading."); G.newGame(); write(); }
   function advance() { const S = G.S;
     if (S.phase === "write") { S.knew = R.knew(S.word.text, S.fakes); S.opts = R.options(S.word.text, S.fakes, Math.random); S.phase = "vote"; G.timer(VOTE_SEC); return G.commit(); }
-    if (S.phase === "vote") { S.res = R.score(S.opts, S.votes, S.knew); for (const p of S.players) p.score += S.res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); } }
+    if (S.phase === "vote") { S.res = R.score(S.opts, S.votes, S.knew); for (const [v, i] of Object.entries(S.votes)) { const by = S.opts[i]?.by; if (by === null) G.credit(v, "eye"); else if (by && !by.includes(v)) by.forEach(a => G.credit(a, "liar")); } for (const p of S.players) p.score += S.res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); } }
   function next() { const S = G.S; if (S.round >= S.rounds) { S.phase = "over"; S.endsAt = 0; return G.commit(); } S.round++; write(); }
   const optText = o => o.by ? o.by.map(G.nm).join(" and ") : "The real meaning";
   const sayIt = () => G.S.word.say ? `<p class="sayit"><span>Say it</span> ${esc(G.S.word.say)}</p>` : ""; // only ever on the host's screen
@@ -5582,7 +5604,7 @@ window.HA = (() => {
   function ask() { Object.assign(G.S, {prompt: {text: G.draw()}, ans: {}, order: [], votes: {}, res: null, phase: "write"}); G.timer(G.S.sec); G.commit(); }
   function go() { const S = G.S;
     if (S.phase === "write") { S.order = Object.keys(S.ans).filter(G.P).sort(() => Math.random() - .5); if (S.order.length < 2) return G.finish({}); S.phase = "vote"; G.timer(VOTE_TIME); return G.commit(); }
-    if (S.phase === "vote") G.finish(PartyRules.laugh(S.votes)); }
+    if (S.phase === "vote") { for (const [v, a] of Object.entries(S.votes)) if (v !== a) G.credit(a, "funny"); G.finish(PartyRules.laugh(S.votes)); } }
   const votes = id => Object.values(G.S.votes).filter(v => v === id).length, ranked = () => [...G.S.order].sort((a, b) => votes(b) - votes(a));
   function host() { const S = G.S;
     if (S.phase === "lobby") return G.lobbyHost("Everyone gets the same silly prompt and types the funniest answer they can. Then everyone votes for a favourite, without knowing who wrote it. A point for every vote, and 2 more for the favourite.");
@@ -5615,7 +5637,7 @@ window.SK = (() => {
   function ask() { const S = G.S, r = G.draw(), f = Math.random() < .5 ? 0 : 1; Object.assign(S, {same: {text: r[f]}, diff: {text: r[1 - f]}, odd: S.players[Math.floor(Math.random() * S.players.length)].id, draws: {}, order: [], votes: {}, res: null, phase: "draw"}); G.timer(S.sec); G.commit(); }
   function go() { const S = G.S;
     if (S.phase === "draw") { S.order = Object.keys(S.draws).filter(G.P).sort(() => Math.random() - .5); if (S.order.length < 3 || !S.order.includes(S.odd)) return G.finish({}); S.phase = "vote"; G.timer(VOTE_TIME); return G.commit(); }
-    if (S.phase === "vote") G.finish(R.sketch(S.odd, S.votes)); }
+    if (S.phase === "vote") { for (const [v, t] of Object.entries(S.votes)) if (t === S.odd) G.credit(v, "eye"); else if (v !== S.odd) G.credit(S.odd, "liar"); G.finish(R.sketch(S.odd, S.votes)); } }
   // the grid shape that gives the biggest drawings, in TV units (the screen is about 100 by 56)
   const gridTV = n => { let best = [1, 0]; for (let c = 1; c <= n; c++) { const s = Math.min(90 / c - 1.5, 36 / Math.ceil(n / c) - 5); if (s > best[1]) best = [c, s]; } return `--c:${best[0]};--s:${best[1].toFixed(2)}`; };
   const pic = (id, cap, cls = "") => `<figure class="${cls}"><svg viewBox="-12 -12 536 536" role="img" aria-label="Drawing by ${esc(G.nm(id))}"><path d="${R.path(G.S.draws[id])}"/></svg><figcaption>${esc(G.nm(id))}${cap ? `<small>${cap}</small>` : ""}</figcaption></figure>`;
@@ -5651,7 +5673,7 @@ window.WW = (() => {
   const G = partyGame({slot: "ww", title: "Who Would", data: "would.json", fresh: k => ({sec: k?.sec || 20, prompt: {text: ""}, order: [], votes: {}, res: null}), turn: S => S.phase === "vote" && {m: S.votes}, onTick: () => { const S = G.S; if (S.phase === "vote" && now() > S.endsAt + 800) go(); },
     phases: {host, tv, act(a) { if (a === "start") G.begin(ask); if (a === "go") go(); if (a === "next") G.next(ask); }}});
   function ask() { const S = G.S; Object.assign(S, {prompt: {text: G.draw()}, order: S.players.map(p => p.id), votes: {}, res: null, phase: "vote"}); G.timer(S.sec); G.commit(); }
-  function go() { if (G.S.phase === "vote") G.finish(PartyRules.would(G.S.votes)); }
+  function go() { if (G.S.phase !== "vote") return; for (const t of Object.values(G.S.votes)) G.credit(t, "star"); G.finish(PartyRules.would(G.S.votes)); }
   const line = () => `Who would ${esc(G.S.prompt.text)}?`;
   const tally = () => G.S.order.map(id => [id, Object.values(G.S.votes).filter(v => v === id).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
   function host() { const S = G.S;
@@ -5690,7 +5712,7 @@ window.PC = (() => {
   const from = id => { const pages = bookOf(id)?.pages || [], kind = drawing() ? "text" : "ink"; for (let i = pages.length - 1; i >= 0; i--) if (pages[i][kind]) return pages[i]; return null; };
   function next() { const S = G.S; for (const id of S.order) { const b = bookOf(id); if (b.pages.length <= S.step) b.pages.push({id, late: true}); } if (S.step >= total()) { S.phase = "show"; S.show = 0; S.page = 0; S.endsAt = 0; return G.commit(); } S.step++; step(); }
   function page() { const S = G.S, b = S.books[S.show]; if (S.page < b.pages.length - 1) S.page++; else if (S.show < S.books.length - 1) { S.show++; S.page = 0; } else { S.phase = "vote"; G.timer(VOTE_TIME); } G.commit(); }
-  function finish() { const S = G.S; if (S.phase !== "vote") return; const n = {}; for (const b of Object.values(S.votes)) n[b] = (n[b] || 0) + 1; const top = Math.max(0, ...Object.values(n)); for (const p of S.players) p.score = 0; S.books.forEach((b, i) => b.pages.forEach(x => { const p = G.P(x.id); if (p && n[i]) p.score += n[i]; })); S.best = top ? +Object.keys(n).find(k => n[k] === top) : 0; S.phase = "over"; S.endsAt = 0; G.commit(); }
+  function finish() { const S = G.S; if (S.phase !== "vote") return; const n = {}; for (const b of Object.values(S.votes)) n[b] = (n[b] || 0) + 1; const top = Math.max(0, ...Object.values(n)); for (const p of S.players) p.score = 0; S.books.forEach((b, i) => b.pages.forEach(x => { const p = G.P(x.id); if (p && n[i]) p.score += n[i]; })); S.books.forEach((b, i) => b.pages.forEach(x => { if (x.ink) for (let j = 0; j < (n[i] || 0); j++) G.credit(x.id, "artist"); })); S.best = top ? +Object.keys(n).find(k => n[k] === top) : 0; S.phase = "over"; S.endsAt = 0; G.commit(); }
   const svg = code => `<svg class="pcink" viewBox="-12 -12 536 536" role="img" aria-label="Drawing"><path d="${P2.path(code)}"/></svg>`;
   const leaf = (x, i) => i === 0 ? `<div class="pcpage first"><small>It started as</small><b>${esc(x.text)}</b></div>` : x.ink ? `<div class="pcpage">${svg(x.ink)}<small>${esc(G.nm(x.id))} drew</small></div>` : x.text ? `<div class="pcpage"><b>${esc(x.text)}</b><small>${esc(G.nm(x.id))} saw</small></div>` : `<div class="pcpage"><b>Ran out of time</b><small>${esc(G.nm(x.id))}</small></div>`;
   const title = b => b.pages[0].text;
@@ -5727,7 +5749,7 @@ window.OL = (() => {
   const G = partyGame({slot: "ol", title: "One Lie", data: null, oneRound: true, fresh: k => ({sec: k?.sec || 90, rounds: 1, facts: {}, order: [], who: null, opts: [], votes: {}, res: null}), turn: S => S.phase === "write" ? {m: S.facts, fix: false} : S.phase === "vote" && {m: S.votes, ids: S.players.map(p => p.id).filter(id => id !== S.who)}, onTick: () => { const S = G.S; if (S.phase === "write" && now() > S.endsAt + 800) go(); if (S.phase === "vote" && now() > S.endsAt + 800) go(); },
     phases: {host, tv, act(a) { if (a === "start") G.begin(ask); if (a === "go") go(); if (a === "next") turn(); }}});
   function ask() { Object.assign(G.S, {phase: "write", facts: {}, order: [], who: null, votes: {}, res: null}); G.timer(G.S.sec); G.commit(); }
-  function go() { const S = G.S; if (S.phase === "write") { S.order = Object.keys(S.facts).filter(G.P).sort(() => Math.random() - .5); S.round = 0; S.rounds = Math.max(1, S.order.length); return turn(); } if (S.phase === "vote") G.finish(score()); }
+  function go() { const S = G.S; if (S.phase === "write") { S.order = Object.keys(S.facts).filter(G.P).sort(() => Math.random() - .5); S.round = 0; S.rounds = Math.max(1, S.order.length); return turn(); } if (S.phase === "vote") { for (const [v, i] of Object.entries(S.votes)) S.opts[i]?.lie ? G.credit(v, "eye") : G.credit(S.who, "liar"); G.finish(score()); } }
   function turn() { const S = G.S; if (S.round >= S.order.length) { S.phase = "over"; S.endsAt = 0; return G.commit(); } const id = S.order[S.round++]; Object.assign(S, {who: id, opts: S.facts[id].map((text, i) => ({text, lie: i === 2})).sort(() => Math.random() - .5), votes: {}, res: null, phase: "vote"}); G.timer(45); G.commit(); }
   function score() { const S = G.S, r = {}; for (const [v, i] of Object.entries(S.votes)) { if (S.opts[i]?.lie) r[v] = 2; else r[S.who] = (r[S.who] || 0) + 1; } return r; }
   const said = i => Object.entries(G.S.votes).filter(([, v]) => v === i).map(([id]) => esc(G.nm(id)));
@@ -5786,7 +5808,7 @@ const ART = {
 window.Hub = (() => {
   const app = $("#app-hub"), LS_PTR = "party-ptr", VIEWS = ["host", "screen", "booth"];
   const url = SITE(); // a copy of this app changes only this link
-  let view = "", ptr = {g: null, rev: 0, ...lsGet(LS_PTR)}, cur = null, ref = null, ready = false, dbP = null, home = true, bc = null;
+  let view = "", ptr = {g: null, rev: 0, ...lsGet(LS_PTR)}, cur = null, ref = null, ready = false, dbP = null, home = true, bc = null, lastAward;
   try { bc = new BroadcastChannel("party-hub"); } catch {}
   const db = () => dbP ||= (async () => { try { const u = await window.claude?.use?.("user"); return u && await u.isOwner() ? await window.claude.use("db") : null; } catch { return null; } })(); // only the owner has saved data; everyone else plays in their own browser
   function save() { ptr.rev = (ptr.rev || 0) + 1; lsSet(LS_PTR, ptr); try { bc?.postMessage({ptr}); } catch {} ref?.set({...ptr}).catch(e => console.warn(e)); }
@@ -5796,7 +5818,7 @@ window.Hub = (() => {
   const newNight = () => { ptr.night = NightRules.next(night(), now(), Object.keys(GAMES).map(k => result(k)?.k).filter(Boolean)); }; // games already finished belong to the last night
   const checkNight = () => { if (!ptr.night || NightRules.stale(ptr.night, now())) newNight(); };
   function tally() { const g = game(), r = view === "host" && cur && result(g); if (!r) return; const old = night(), n = NightRules.add(old, g, r, now()); if (n !== old) { ptr.night = n; save(); } }
-  const names = rows => rows.length > 5 ? `${rows.length} players` : rows.map(r => r.n).join(rows.length > 2 ? ", " : " and "), leaders = t => t.filter(r => r.place === 1 && r.pts);
+  const names = rows => rows.length > 5 ? `${rows.length} players` : rows.map(r => r.n ?? r).join(rows.length > 2 ? ", " : " and "), leaders = t => t.filter(r => r.place === 1 && r.pts);
   const points = n => `${n} point${n === 1 ? "" : "s"}`;
   function nightBoard(max = 24) { // each block is one game's points, in that game's colour
     const t = NightRules.table(night()), show = t.slice(0, max), top = Math.max(1, t[0]?.pts || 0), per = show.length > 10 ? Math.ceil(show.length / 2) : Math.max(5, show.length);
@@ -5804,18 +5826,22 @@ window.Hub = (() => {
   }
   const nightKey = () => `<ul class="nkey">${[...new Set(night().gs.filter(x => !x.off).map(x => x.g))].filter(g => GAMES[g]).map(g => `<li><i data-c="${g}"></i>${GAMES[g].name}</li>`).join("")}</ul>`;
   const RULE = "First place gets 3 points, second 2 and third 1. In team games everyone on the winning side gets 3.";
+  const showing = () => { const n = night(); return n.end ? null : NightRules.awards(n)[n.aw - 1] || null; }; // the award on the TV right now
   function nightHost() {
-    const n = night(), win = leaders(NightRules.table(n)); if (!n.gs.length) return `<section class="night"><h2 class="pickh" tabindex="-1">Tonight's leaderboard</h2><p class="note">Every game you finish adds to one score for the night, so there's a winner at the end. ${RULE} Players keep their points by using the same name in every game.</p></section>`;
-    return `<section class="night"><h2 class="pickh">${n.end && win.length ? `${esc(names(win))} win${win.length > 1 ? "" : "s"} the night` : "Tonight's leaderboard"}</h2><div class="nightgrid"><div>${nightBoard(30)}</div><div class="nside"><p class="note">${RULE}</p><div class="nlist">${n.gs.map((x, i) => { const w = x.rows.filter(r => r.p === 3); return `<div class="${x.off ? "off" : ""}"><i data-c="${esc(x.g)}"></i><span><b>${GAMES[x.g]?.name || "A game"}</b><small>${x.off ? "Not counted" : w.length ? `Won by ${w.length > 3 ? `${w.length} players` : esc(names(w))}` : "Nobody scored"}</small></span><button class="tbtn" data-night="${i}" aria-label="${x.off ? "Count it" : "Don't count"}, game ${i + 1}, ${GAMES[x.g]?.name || ""}">${x.off ? "Count it" : "Don't count"}</button></div>`; }).join("")}</div>${n.end ? `<button class="ghost-cta" data-night="open">Back to the scores</button>` : `<button class="big-cta" data-night="end" ${win.length ? "" : "disabled"}>Show the winner on the TV</button>`}<button class="ghost-cta" data-night="new">Start a new night</button></div></div></section>`;
+    const n = night(), win = leaders(NightRules.table(n)), aws = NightRules.awards(n), on = showing(), said = on ? `aria-describedby="onair"` : ""; /* focus lands here, so a screen reader hears the award */ if (!n.gs.length) return `<section class="night"><h2 class="pickh" tabindex="-1">Tonight's leaderboard</h2><p class="note">Every game you finish adds to one score for the night, so there's a winner at the end. ${RULE} Players keep their points by using the same name in every game.</p></section>`;
+    return `<section class="night"><h2 class="pickh">${n.end && win.length ? `${esc(names(win))} win${win.length > 1 ? "" : "s"} the night` : "Tonight's leaderboard"}</h2><div class="nightgrid"><div>${nightBoard(30)}${n.end && aws.length ? `<h3 class="awh">Awards</h3><ul class="awlist">${aws.map(x => `<li><i data-c="${x.g}"></i><span><b>${x.title}: ${esc(names(x.names))}</b><small>${x.text}</small></span></li>`).join("")}</ul>` : ""}</div><div class="nside"><p class="note">${RULE}</p><div class="nlist">${n.gs.map((x, i) => { const w = x.rows.filter(r => r.p === 3); return `<div class="${x.off ? "off" : ""}"><i data-c="${esc(x.g)}"></i><span><b>${GAMES[x.g]?.name || "A game"}</b><small>${x.off ? "Not counted" : w.length ? `Won by ${w.length > 3 ? `${w.length} players` : esc(names(w))}` : "Nobody scored"}</small></span><button class="tbtn" data-night="${i}" aria-label="${x.off ? "Count it" : "Don't count"}, game ${i + 1}, ${GAMES[x.g]?.name || ""}">${x.off ? "Count it" : "Don't count"}</button></div>`; }).join("")}</div>${on ? `<p class="onair" id="onair"><span>On the TV, ${n.aw} of ${aws.length}</span><b>${on.title}: ${esc(names(on.names))}</b>${on.text}</p>` : ""}${n.end ? "" : aws.length > (on ? n.aw : 0) ? `<button class="big-cta" data-night="aw" ${said}>${on ? "Next award" : `Show the ${aws.length === 1 ? "award" : `${aws.length} awards`} on the TV`}</button><button class="ghost-cta" data-night="end" ${win.length ? "" : "disabled"}>Skip to the winner</button>` : `<button class="big-cta" data-night="end" ${said} ${win.length ? "" : "disabled"}>Show the winner on the TV</button>`}${n.end || on ? `<button class="ghost-cta" data-night="open">Back to the scores</button>` : ""}<button class="ghost-cta" data-night="new">Start a new night</button></div></div></section>`;
   }
   function nightTV() {
     const n = night(), t = NightRules.table(n), win = leaders(t); if (!t.length) return "";
     if (n.end && win.length) { const s = names(win); return `<div class="hero nwin"><div class="huge" style="font-size:calc(var(--u)*${Math.max(5, Math.min(15, 150 / Math.max(10, s.length))).toFixed(1)})">${esc(s)}</div><div class="sub">${win.length > 1 ? "share" : "wins"} the night with <b>${points(win[0].pts)}</b>${win.length > 1 ? " each" : ""}</div></div><div class="nrest">${t.filter(r => r.place > 1).slice(0, 4).map(r => `<span><b>${nth(r.place)}</b> ${esc(r.n)}, ${r.pts}</span>`).join("")}</div>`; }
+    const a = showing(); if (a) { const s = names(a.names); return `<div class="naward" data-c="${a.g}"><h2>${a.title}</h2><div class="hero"><div class="huge slam" style="font-size:calc(var(--u)*${Math.max(5, Math.min(14, 130 / Math.max(9, s.length))).toFixed(1)})">${esc(s)}</div><div class="sub">${a.text}</div></div></div>`; }
     return `<div class="nhead"><h2 class="huge">Tonight</h2><p class="sub">The host is picking the next game</p></div>${nightBoard()}${nightKey()}`;
   }
   function nightCard(name) { // what a phone says between games
     const n = night(), r = NightRules.table(n).find(x => NightRules.key(x.n) === NightRules.key(name)); if (!r) return null;
-    const won = r.place === 1 && r.pts; if (n.end) return {t: "wait", h: won ? (r.tied ? "You share the night" : "You win the night") : `You came ${r.tied ? "joint " : ""}${nth(r.place)} tonight`, p: `${points(r.pts)} over ${n.gs.filter(x => !x.off).length === 1 ? "one game" : `${n.gs.filter(x => !x.off).length} games`}.`};
+    const mine = x => x?.names.some(y => NightRules.key(y) === NightRules.key(name)), a = showing(), got = n.end ? NightRules.awards(n).filter(mine).map(x => x.title) : [];
+    if (mine(a)) return {t: "wait", h: a.title, p: `That's you. ${a.text}.`};
+    const won = r.place === 1 && r.pts; if (n.end) return {t: "wait", h: won ? (r.tied ? "You share the night" : "You win the night") : `You came ${r.tied ? "joint " : ""}${nth(r.place)} tonight`, p: `${points(r.pts)} over ${n.gs.filter(x => !x.off).length === 1 ? "one game" : `${n.gs.filter(x => !x.off).length} games`}.${got.length ? ` Your award${got.length > 1 ? "s" : ""}: ${got.join(", ")}.` : ""}`};
     return {t: "wait", h: r.pts ? `You're ${r.tied ? "joint " : ""}${nth(r.place)} tonight` : "No points yet tonight", p: `${r.pts ? points(r.pts) + " so far. " : ""}The host is picking the next game. Keep this page open.`};
   }
   const game = () => view === "host" ? (home ? null : ptr.g) : view === "booth" ? (["ll", "sub"].includes(ptr.g) ? ptr.g : null) : ptr.g;
@@ -5871,7 +5897,7 @@ window.Hub = (() => {
         ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for every game that uses phones</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this with their phone camera, or goes to <b>${esc(playShort())}</b> and types <b class="roomcode">${esc(Phones.code())}</b>. The TV shows both. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
         ${night().gs.length ? nightHost() : ""}<h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="glab"><b>${g.name}</b></span><span class="gart" aria-hidden="true"><i></i>${ART[k] || ""}<i></i></span><span class="gbody"><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div>${night().gs.length ? "" : nightHost()}${memory()}</div>`;
       $("#tvdot").textContent = ""; tvDot();
-    } else if (view === "screen") { const end = night().end; if (end && !app.querySelector(".nwin")) { FX.confetti(); if (AU.on) SFX.fanfare(); } else if (!end) FX.stopConfetti(); app.innerHTML = `<div class="scr"><div class="substage">${nightTV() || `<div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">The host is picking a game</div></div>`}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; }
+    } else if (view === "screen") { const end = night().end, a = showing(), fresh = a && a.title !== lastAward; lastAward = a?.title; if (fresh && AU.on) SFX.ding(); if (end && !app.querySelector(".nwin")) { FX.confetti(); if (AU.on) SFX.fanfare(); } else if (!end) FX.stopConfetti(); app.innerHTML = `<div class="scr"><div class="substage ${fresh ? "enter" : ""}">${nightTV() || `<div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">The host is picking a game</div></div>`}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; }
     else if (view === "booth") app.innerHTML = `<div class="booth"><div class="bhead"><b>Game Night</b></div><div class="panel"><h2>${ptr.g ? "No phone needed" : "Ready"}</h2><p class="note">${ptr.g ? "This game is played out loud." : "Keep this page open. It changes by itself when the host starts a game."}</p></div></div>`;
     else if (!view) app.innerHTML = `<div class="land"><div class="land-in"><div class="land-top"><div><div class="mark"><span>Game Night</span></div><div class="word">${["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"][Object.keys(GAMES).length] || "Lots of"} party games, one host, one TV</div><p class="lede">One person hosts from a laptop while everyone watches the TV. What is this screen for?</p></div><div class="tapes" aria-hidden="true">${["sub", window.SK ? "sk" : "links", "ll"].map(k => `<div class="gamecard" data-g="${k}"><span class="glab"><b>${GAMES[k].name}</b></span><span class="gart"><i></i>${ART[k]}<i></i></span></div>`).join("")}</div></div><div class="doors"><button class="door" data-v="host"><h2>I'm the host</h2><p>Run the games from this laptop or iPad.</p></button><button class="door" data-v="screen"><h2>This is the TV</h2><p>Show the games to everyone.</p></button>${window.Phones ? "" : `<button class="door" data-v="booth"><h2>Pass-around phone</h2><p>One phone for the whole room, signed in as the host.</p></button>`}</div><p class="note">If someone shared this link with you and you want to host, keep your host and TV windows in the same browser. Your games stay in it, ${window.Phones ? `and nothing needs an account.</p><p class="note">Players don't use this page. On their phones they go to <b>${esc(playShort())}</b> and type the code shown on the TV.` : "and anything Claude writes uses your own account."}</p></div></div>`;
   }
@@ -5882,10 +5908,10 @@ window.Hub = (() => {
     if (b.dataset.night) {
       const a = b.dataset.night, n = night();
       if (a === "new") { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again to clear tonight's scores"; return; } newNight(); }
-      else ptr.night = a === "end" || a === "open" ? {...n, end: a === "end"} : {...n, end: false, gs: n.gs.map((x, i) => i === +a ? {...x, off: !x.off} : x)};
-      save(); draw(); window.Phones?.flush(); return $(`[data-night="${a === "end" ? "open" : a === "open" ? "end" : a}"]`)?.focus() ?? (a === "new" && $(".night h2").focus());
+      else ptr.night = a === "aw" ? {...n, aw: showing() ? n.aw + 1 : 1} : a === "end" || a === "open" ? {...n, end: a === "end", aw: 0} : {...n, end: false, aw: 0, gs: n.gs.map((x, i) => i === +a ? {...x, off: !x.off} : x)};
+      save(); draw(); window.Phones?.flush(); return ($(`[data-night="${a}"]`) || $(".nside>button") || $(".night h2")).focus();
     }
-    if (b.dataset.g) { if (ptr.night?.end) ptr.night = {...ptr.night, end: false}; home = false; ptr.g = b.dataset.g; ptr.how = null; save(); apply(); }
+    if (b.dataset.g) { if (ptr.night) ptr.night = {...ptr.night, end: false, aw: 0}; home = false; ptr.g = b.dataset.g; ptr.how = null; save(); apply(); }
   });
   /* sound: any click unlocks it, on the TV and on the host */
   addEventListener("click", () => { if (!["host", "screen"].includes(view) || AU.ctx) return; if (audioInit()) { AU.on = true; AU.ctx.resume?.(); if (view === "screen") { SFX.correct(4); cur ? cur.render() : draw(); } } }, true);
