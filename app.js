@@ -2303,10 +2303,11 @@ window.LL = (() => {
 "use strict";
 /* ================= constants ================= */
 const CATS = {pop:["Pop culture",3],sci:["Science",1.6],geo:["Geography",1.6],his:["History",.7],food:["Food & drink",.55],sport:["Sport",.6],words:["Words",.55],nature:["Nature",.6],arts:["Arts & books",.55],tech:["Tech",.5],misc:["Odds & ends",.55]};
+// Each link adds more than the last, so a longer chain always beats banking early.
 const LADDERS = {
-  forge:{name:"Classic · 9 links",v:[10,25,50,100,150,250,400,600,1000]},
-  quick:{name:"Quick · 6 links",v:[5,10,20,40,80,160]},
-  long:{name:"Marathon · 10 links",v:[10,20,30,50,80,130,210,340,550,1000]}
+  forge:{name:"Classic · 9 links",v:[10,30,70,130,220,350,520,730,1000]},
+  quick:{name:"Quick · 6 links",v:[5,15,35,65,105,160]},
+  long:{name:"Marathon · 10 links",v:[10,30,60,110,180,270,390,550,750,1000]}
 };
 const FINAL_Q = 5;
 const LS_KEY = "btc-state-v1", LS_HIST = "btc-hist-v1", LS_GEN = "btc-gen-v1", LS_UNDO = "btc-undo-v1";
