@@ -4804,26 +4804,28 @@ const pickDare = (list, used) => { // nothing comes back until the list has run 
   const left = list.filter(d => !used.includes(d)), rest = left.length ? left : list.filter(d => d !== used.at(-1)), from = rest.length ? rest : list, text = from[Math.floor(Math.random() * from.length)];
   return {text, used: [...(left.length ? used : []), text]};
 };
-// One quiet loop per game, all in C so it sits under the other sounds. prog is a chord a bar; bass and arp are eight steps, and arp digits pick a note of the chord.
+// One quiet loop per game, all in C so it sits under the other sounds. prog is a chord a bar; the rest are eight steps:
+// arp digits pick a note of the chord, drum is k for kick, s for snare, h for hat. oct is how high the tune sits.
 const TUNES = {
-  home: {bpm: 92, prog: [0, 5, 3, 4], bass: "x...x.x.", arp: "..2..1.3", wave: "triangle", len: .5},
-  ll: {bpm: 104, prog: [5, 5, 3, 4], bass: "x.xx.xx.", arp: "0.0.2.0.", wave: "square", len: .12},
-  links: {bpm: 80, prog: [0, 4, 5, 3], bass: "x.......", arp: "0.1.2.3.", wave: "triangle", len: .7},
-  hive: {bpm: 116, prog: [0, 3, 0, 4], bass: "x.x.x.x.", arp: ".2.2.3.1", wave: "triangle", len: .16},
-  sub: {bpm: 66, prog: [5, 3, 5, 4], bass: "x...x...", arp: "0..2..1.", wave: "sine", len: 1.4},
-  bp: {bpm: 100, prog: [0, 1, 4, 0], bass: "x..x..x.", arp: "..1.2...", wave: "triangle", len: .2},
-  wb: {bpm: 84, prog: [5, 1, 4, 0], bass: "x...x..x", arp: ".0.1.2.1", wave: "sine", len: .4},
-  ha: {bpm: 126, prog: [0, 5, 1, 4], bass: "x.x.x.x.", arp: ".1.2.1.3", wave: "square", len: .08},
-  sk: {bpm: 76, prog: [3, 0, 3, 4], bass: "x.....x.", arp: "0.2.3.2.", wave: "sine", len: .8},
-  ww: {bpm: 96, prog: [0, 5, 0, 5], bass: "x..x.x..", arp: "..2...1.", wave: "triangle", len: .3},
-  pc: {bpm: 110, prog: [0, 0, 3, 4], bass: "x...x...", arp: "0123.21.", wave: "triangle", len: .14},
-  ol: {bpm: 72, prog: [5, 4, 3, 4], bass: "x.....x.", arp: "...2...1", wave: "triangle", len: .9},
-  im: {bpm: 88, prog: [5, 5, 1, 4], bass: "x.x...x.", arp: "...0.1..", wave: "sine", len: .25}
+  home: {bpm: 92, prog: [0, 5, 3, 4], bass: "x...x.x.", arp: "..2..1.3", drum: "k.h.s.h.", oct: 2, wave: "triangle", len: .5}, // lounge
+  ll: {bpm: 108, prog: [5, 5, 3, 4], bass: "x.xx.xx.", arp: "0.0.2.0.", drum: "k.k.s.k.", oct: 2, wave: "square", len: .1}, // a ticking quiz clock
+  links: {bpm: 78, prog: [0, 4, 5, 3], bass: "x.......", arp: "0123....", drum: "........", oct: 2, wave: "triangle", len: .9}, // climbing a ladder
+  hive: {bpm: 118, prog: [0, 3, 0, 4], bass: "x.x.x.x.", arp: ".2.2.3.1", drum: "khshkhsh", oct: 2, wave: "triangle", len: .14}, // game show
+  sub: {bpm: 60, prog: [5, 3, 5, 4], bass: "x.......", arp: "0..2..1.", drum: "........", oct: 1, wave: "sine", len: 1.8}, // under water
+  bp: {bpm: 100, prog: [0, 1, 4, 0], bass: "x..x..x.", arp: "..1.2...", drum: "k..hs..h", oct: 2, wave: "triangle", len: .2},
+  wb: {bpm: 84, prog: [5, 1, 4, 0], bass: "x..x.x.x", arp: ".0.1.2.1", drum: "..h...h.", oct: 1, wave: "triangle", len: .3}, // smoky jazz
+  ha: {bpm: 132, prog: [0, 5, 1, 4], bass: "x.x.x.x.", arp: ".1.2.1.3", drum: "k.s.k.s.", oct: 2, wave: "square", len: .06}, // clown car
+  sk: {bpm: 76, prog: [3, 0, 3, 4], bass: "x.....x.", arp: "0.2.3.2.", drum: "h.......", oct: 2, wave: "sine", len: .8}, // music box
+  ww: {bpm: 96, prog: [0, 5, 0, 5], bass: "x..x.x..", arp: "3..2..1.", drum: "k.hks.h.", oct: 1, wave: "square", len: .18}, // strut
+  pc: {bpm: 112, prog: [0, 0, 3, 4], bass: "x...x...", arp: "0123.21.", drum: "k.hhs.hh", oct: 2, wave: "triangle", len: .12}, // scribbling
+  ol: {bpm: 70, prog: [5, 4, 3, 4], bass: "x.....x.", arp: "...2...1", drum: "....s...", oct: 1, wave: "sine", len: 1.1}, // interrogation
+  im: {bpm: 88, prog: [5, 5, 1, 4], bass: "xx....xx", arp: "...0.1..", drum: "k.....h.", oct: 1, wave: "square", len: .1} // tiptoeing
 };
 const notesAt = (t, i) => {
   const s = i % 8, root = t.prog[Math.floor(i / 8) % 4], out = [], hz = (d, oct) => 65.41 * 2 ** (oct + Math.floor(d / 7) + [0, 2, 4, 5, 7, 9, 11][d % 7] / 12);
   if (t.bass[s] === "x") out.push({f: hz(root, 0), type: "triangle", dur: .4, g: .06, wet: .1});
-  if (t.arp[s] !== ".") out.push({f: hz(root + [0, 2, 4, 7][t.arp[s]], 2), type: t.wave, dur: t.len, g: t.wave === "square" ? .01 : .025, wet: .4});
+  if (t.arp[s] !== ".") out.push({f: hz(root + [0, 2, 4, 7][t.arp[s]], t.oct), type: t.wave, dur: t.len, g: t.wave === "square" ? .012 : .03, wet: .4});
+  if (t.drum[s] !== ".") out.push({k: {f: 120, f2: 50, dur: .16, g: .06, wet: 0}, s: {dur: .12, g: .03, filt: {type: "bandpass", f: 1800, q: .7}, wet: .1}, h: {dur: .05, g: .02, filt: {type: "highpass", f: 7000, q: 1}, wet: 0}}[t.drum[s]]);
   return out;
 };
 const Music = (() => {
@@ -4831,7 +4833,7 @@ const Music = (() => {
   return {tick(k) { // called ten times a second: keeps the next third of a second lined up, so stopping is almost instant
     if (!k || !AU.on || AU.ctx?.state !== "running") { key = null; return; }
     const at = AU.ctx.currentTime, t = TUNES[k]; if (k !== key) { key = k; i = 0; next = at + .2; } if (next < at) next = at;
-    for (; next < at + .35; next += 30 / t.bpm) { for (const n of notesAt(t, i)) tone({...n, at: next - at}); i++; }
+    for (; next < at + .35; next += 30 / t.bpm) { for (const n of notesAt(t, i)) (n.filt ? noise : tone)({...n, at: next - at}); i++; }
   }};
 })();
 /* ================= phone link: players' phones talk to the host through free public relays (MQTT over WebSocket).
@@ -5001,7 +5003,8 @@ window.Phones = (() => {
     return free.length ? {t: "pick", opts: free.map(p => [p.id, p.name])} : {t: "wait", h: "This game has started", p: "Your name isn't in it. You'll join when the next one is set up."};
   }
   function push(x, force) {
-    const c = card(x), left = c.left, s = JSON.stringify({...c, left: 0}), l = last[x.pid];
+    const m = mod(), c = card(x); if (!How.on() && (!m || m.lobby?.() || c.t === "team") && ["wait", "team"].includes(c.t)) c.guide = 1; // nothing to play yet, so the phone can show how the games work
+    const left = c.left, s = JSON.stringify({...c, left: 0}), l = last[x.pid];
     if (!force && l && l.s === s && now() - l.at < (c.ink ? 8000 : 3000)) return;
     last[x.pid] = {s, at: now()}; link?.send(x.pid, {...c, name: x.name, left, g: gid() || ""});
   }
@@ -5073,20 +5076,23 @@ window.Phones = (() => {
 })();
 /* ================= the player's phone ================= */
 window.Play = (() => {
-  const app = $("#app-hub"); let link, c = null, until = 0, live = 0, at = 0, sent = null, sel = null, key = "", j, err = "", typed = "", wl = null, cheerAt = 0;
+  const app = $("#app-hub"); let link, c = null, until = 0, live = 0, at = 0, sent = null, sel = null, key = "", j, err = "", typed = "", wl = null, cheerAt = 0, guide = null, shown = ""; // guide: null is closed, "" is the list of games, or one game
   const send = m => link?.send(m);
   const act = m => { sent = {...m, a: "act", k: c.k, n: now(), at: now()}; send(sent); draw(); };
   let offset = 0, bestRtt = 1e9;
   function onMsg(m) {
     if (Array.isArray(m?.sync)) { const [t, h] = m.sync.map(Number), rtt = now() - t; if (rtt >= 0 && rtt < bestRtt) { bestRtt = rtt; offset = h - (t + rtt / 2); } return; } // keep the fastest round trip
-    if (!m || typeof m !== "object") return; at = now();
+    if (!m || typeof m !== "object") return; at = now(); if (!Object.hasOwn(GAMES, m.g)) m.g = "";
+    const reading = guide !== null;
     const before = JSON.stringify({...c, left: 0}), after = JSON.stringify({...m, left: 0});
     if (Number.isFinite(m.left)) until = now() + m.left; else until = 0;
-    const buzzed = c?.buzz; c = m; if (c.k + c.t !== key) { key = c.k + c.t; sent = sel = null; typing = {}; ink = []; if (["num", "text", "three", "draw", "choose", "vote"].includes(c.t) && !c.done) navigator.vibrate?.(120); }
+    const buzzed = c?.buzz; c = m; if (c.k + c.t !== key) { key = c.k + c.t; sent = sel = guide = null; typing = {}; ink = []; if (["num", "text", "three", "draw", "choose", "vote"].includes(c.t) && !c.done) navigator.vibrate?.(120); }
     if (c.buzz && c.buzz !== buzzed) navigator.vibrate?.([120, 80, 120]);
+    if (!c.guide) guide = null;
     if (c.t === "join" && c.msg) err = String(c.msg); if (c.t === "wait" || (sent?.a === "undo" ? !c.done : c.done)) sent = sel = null;
     if (c.t !== "join" && c.name) { const s = lsGet("gn-me-" + j.room) || {}; lsSet("gn-me-" + j.room, {...s, name: c.name}); }
     if (before !== after) draw();
+    if (reading && guide === null) scrollTo(0, 0); // they may have been far down the rules
   }
   /* drawing: strokes on a 512 grid, short enough to travel in one message */
   let typing = {}, ink = [], pen = false;
@@ -5103,7 +5109,13 @@ window.Play = (() => {
   const list = v => Array.isArray(v) ? v.slice(0, 40) : [];
   const opts = (o, cls = "") => `<div class="vlist">${o.map(([id, n]) => `<button class="vbtn ${cls}" data-opt="${esc(id)}">${esc(n)}</button>`).join("")}</div>`;
   const under = () => !c || sent || !(c.done || c.t === "wait") ? "" : `${list(c.wait).length ? `<p class="note waiting">Waiting for ${list(c.wait).map(esc).join(", ").replace(/, ([^,]*)$/, " and $1")}</p>` : ""}${Number.isFinite(c.pts) && !c.over ? `<p class="standing"><b>${c.pts} point${c.pts === 1 ? "" : "s"}</b><span>${c.tied ? "Joint " : ""}${nth(c.place)} of ${+c.of}</span></p>` : ""}${c.cheer ? `<div class="cheer" role="group" aria-labelledby="cheerh"><p class="note" id="cheerh">Send a reaction to the TV</p>${CHEERS.map((x, i) => `<button class="pick" data-cheer="${i}">${x}</button>`).join("")}</div>` : ""}`;
+  const upNext = () => GAMES[c.g] ? `Up next: ${GAMES[c.g].name}` : "The host is picking a game";
+  function drawGuide() { // rules to read while waiting. It closes by itself as soon as there's something to do
+    const h = `<div class="booth guide"><div class="bhead"><b>${guide ? GAMES[guide].name : "The games"}</b></div><p class="note" id="pconn" role="status"></p><p class="note" id="upnext" role="status"></p>${guide ? `<p>${GAMES[guide].how}</p>${How.pages(guide)}<button class="big-cta" data-guide="">See the other games</button>` : `<h2>How the games work</h2><p class="note">Tap a game to see its rules.</p><div class="vlist">${Object.entries(GAMES).map(([k, g]) => `<button class="vbtn" data-guide="${k}" data-c="${k}"><span class="gpic" aria-hidden="true">${ART[k]}</span><span><b>${g.name}</b><small>${g.how}</small></span></button>`).join("")}</div>`}<button class="ghost-cta" data-guideoff>Close the rules</button></div>`;
+    app.dataset.g = guide || (GAMES[c.g] ? c.g : ""); if (h !== shown || !app.querySelector(".guide")) app.innerHTML = shown = h; $("#upnext").textContent = upNext(); $("#pconn").textContent = conn(); } // kept out of h, so news from the host never rebuilds the page under a reader
+  function openGuide(g) { const from = guide; guide = g; draw(); scrollTo(0, 0); const e = g === null ? $("[data-guide]") : from && !g ? $(`[data-guide="${from}"]`) : app.querySelector(".bhead b"); if (e && !e.matches("button")) e.tabIndex = -1; e?.focus(); }
   function draw() {
+    if (guide !== null) return drawGuide();
     if (c?.t === "air") app.dataset.g = "sub";
     if (c?.t === "air") return AirPad.draw(app, c, c.name || "", m => { sent = {...m, a: "act", k: c.k, at: now()}; send(sent); });
     let b; const back = `<button class="ghost-cta" data-back>Go back</button>`, t = c?.t;
@@ -5122,7 +5134,7 @@ window.Play = (() => {
     else if (c.over) b = `<div class="panel"><h2>${c.place === 1 ? (c.tied ? "You tied for first" : "You won") : `You came ${c.tied ? "joint " : ""}${nth(c.place)}`}</h2><p class="note">Out of ${+c.of} players, with ${+c.pts} point${+c.pts === 1 ? "" : "s"}.</p></div>`;
     else b = `<div class="panel">${Number.isInteger(c.diver) ? `<div class="airpic big">${diverSVG(c.diver, c.mood === "out" ? "out" : "calm")}</div>` : ""}<h2>${esc(c.h)}</h2>${c.mine ? `<p class="mine">${esc(c.mine)}</p>` : ""}<p class="note">${esc(c.p)}</p></div>`;
     app.dataset.g = GAMES[c?.g] ? c.g : ""; // the phone takes the colour of the game being played
-    app.innerHTML = `<div class="booth"><div class="bhead"><b>${esc(c?.name || "Game Night")}${GAMES[c?.g] ? `<small>${GAMES[c.g].name}</small>` : ""}</b><span class="num" id="ptime">${until && !c.done ? mmss(until - now()) : ""}</span></div><p class="note" id="pconn" role="status">${conn()}</p>${b}${under()}</div>`;
+    app.innerHTML = `<div class="booth"><div class="bhead"><b>${esc(c?.name || "Game Night")}${GAMES[c?.g] ? `<small>${GAMES[c.g].name}</small>` : ""}</b><span class="num" id="ptime">${until && !c.done ? mmss(until - now()) : ""}</span></div><p class="note" id="pconn" role="status">${conn()}</p>${b}${under()}${c?.guide ? `<div class="guidebtns">${GAMES[c.g] ? `<button class="ghost-cta" data-guide="${c.g}">How to play ${GAMES[c.g].name}</button>` : ""}<button class="ghost-cta" data-guide="">${GAMES[c.g] ? "See all the games" : "See how the games work"}</button></div>` : ""}</div>`;
     if (t === "draw" && !sent && !c.done) inkStart();
     for (const [i, v] of Object.entries(typing)) if ($("#" + i)) $("#" + i).value = v; // a dropped connection redraws the page; keep what was typed
     if (["num", "text"].includes(t) && !sent && !c.done) $("#ansin")?.focus();
@@ -5135,6 +5147,8 @@ window.Play = (() => {
   app.addEventListener("submit", e => { if (e.target.id === "threeform") { e.preventDefault(); const f = [0, 1, 2].map(i => $("#f" + i)), empty = f.find(x => !x.value.trim()); if (empty) { $("#threeerr").textContent = "Fill in all three."; return empty.focus(); } return act({three: f.map(x => x.value.trim())}); } if (e.target.id === "ansform") { e.preventDefault(); const v = $("#ansin").value.trim().slice(0, 200); if (v) act({text: v}); return; } if (e.target.id !== "joinform") return; e.preventDefault(); typed = cleanName($("#jname").value); err = nameKey(typed) ? "" : "Type your name."; if (err) return draw(); e.target.querySelector("button").textContent = "Joining"; send({a: "join", name: typed}); });
   app.addEventListener("click", e => {
     if (!j) return; wake(); const b = e.target.closest("button"), d = b?.dataset; if (!b || !c) return;
+    if ("guideoff" in d) return openGuide(null);
+    if ("guide" in d) return GAMES[d.guide] || !d.guide ? openGuide(d.guide) : null;
     if (d.ink) { if (d.ink === "undo") ink.pop(); if (d.ink === "clear") ink = []; if (d.ink === "send") return ink.length ? act({ink: PartyRules.pack(ink)}) : toast("Draw something first."); return inkPaint(); }
     if (d.cheer) { if (now() - cheerAt < 1200) return; cheerAt = now(); send({a: "cheer", i: +d.cheer}); b.classList.add("sent"); setTimeout(() => b.classList.remove("sent"), 1200); return; }
     if ("undo" in d) { sent = {a: "undo", k: c.k, n: now(), at: now()}; send(sent); return draw(); }
@@ -5273,6 +5287,7 @@ window.How = (() => {
   dlg.addEventListener("keydown", e => { if (e.key === "ArrowRight") move(1); if (e.key === "ArrowLeft") move(-1); });
   document.addEventListener("click", e => { const b = e.target.closest?.("[data-how]"); if (b && HOW[b.dataset.how]) set({g: b.dataset.how, i: 0}); });
   return {
+    pages: g => HOW[g].map((_, i) => `<section class="how-slide">${slide({g, i}).replace(' id="how-h"', "")}</section>`).join(""), // every slide at once, for a phone
     init: f => { set = f; }, on: () => on,
     show(view, x, tvOpen) { on = valid(x); if (view === "host") host(on, tvOpen); else if (view === "screen") tv(on); },
     button: g => `<button class="howbtn" data-how="${g}">How to play</button>`
@@ -5983,8 +5998,8 @@ window.Hub = (() => {
   const fit = (s, max, wide) => `font-size:calc(var(--u)*${Math.max(5, Math.min(max, wide / Math.max(9, s.length))).toFixed(1)})`; // a longer name gets smaller type
   function extras() { const {list} = dares();
     return `<section class="extras"><h2 class="pickh">Extras</h2><label class="tog"><input type="checkbox" data-pick="x2" ${ptr.x2 ? "checked" : ""}><span><b>Next game counts double</b><small>Good for the last game. First place gets 6 points, second 4 and third 2. It turns itself off after one game.</small></span></label><label class="tog"><input type="checkbox" data-pick="dares" ${ptr.dares ? "checked" : ""}><span><b>Forfeits</b><small>Last place in each game gets a silly dare. You see it first, then put it on the TV.</small></span></label><details class="adv"><summary>Edit the forfeits</summary><label class="note" for="darelist">One on each line. Clear the box to get the original list back.</label><textarea class="fld" id="darelist" rows="10">${esc((list.length ? list : DARES).join("\n"))}</textarea></details></section>`; }
-  /* music: the TV plays it, or this laptop when no TV window is making sound */
-  function musicBtn() { let b = $("#musicbtn"); if (view !== "host") return; if (!b) { b = document.createElement("button"); b.id = "musicbtn"; b.className = "tbtn"; b.onclick = () => { ptr.quiet = !ptr.quiet; save(); musicBtn(); }; document.body.append(b); } b.textContent = ptr.quiet ? "Music is off" : "Music is on"; b.setAttribute("aria-label", ptr.quiet ? "Music is off. Turn it on" : "Music is on. Turn it off"); }
+  /* all sound comes from the TV window. The host only gets a switch for its music */
+  function musicBtn() { let b = $("#musicbtn"); if (view !== "host") return; if (!b) { b = document.createElement("button"); b.id = "musicbtn"; b.className = "tbtn"; b.onclick = () => { ptr.quiet = !ptr.quiet; save(); musicBtn(); }; document.body.append(b); } b.textContent = ptr.quiet ? "TV music is off" : "TV music is on"; b.setAttribute("aria-label", ptr.quiet ? "TV music is off. Turn it on" : "TV music is on. Turn it off"); }
   const names = rows => rows.length > 5 ? `${rows.length} players` : rows.map(r => r.n ?? r).join(rows.length > 2 ? ", " : " and "), leaders = t => t.filter(r => r.place === 1 && r.pts);
   const points = n => `${n} point${n === 1 ? "" : "s"}`;
   function nightBoard(max = 24) { // each block is one game's points, in that game's colour
@@ -6060,7 +6075,7 @@ window.Hub = (() => {
   function draw() {
     if (view === "host") {
       app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
-        <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, make it full screen, then click it once for sound.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
+        <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, make it full screen, then click it once for sound. All sound comes from that window. If you hear it from this laptop, pick your TV as the speaker in your computer's sound settings.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
         ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for every game that uses phones</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this with their phone camera, or goes to <b>${esc(playShort())}</b> and types <b class="roomcode">${esc(Phones.code())}</b>. The TV shows both. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
         ${night().gs.length ? nightHost() : ""}${extras()}<h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="glab"><b>${g.name}</b></span><span class="gart" aria-hidden="true"><i></i>${ART[k] || ""}<i></i></span><span class="gbody"><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div>${night().gs.length ? "" : nightHost()}${memory()}</div>`;
       $("#tvdot").textContent = ""; tvDot();
@@ -6083,8 +6098,8 @@ window.Hub = (() => {
   app.addEventListener("change", e => { const t = e.target; if (view !== "host") return;
     if (["x2", "dares"].includes(t.dataset.pick)) { ptr[t.dataset.pick] = t.checked; save(); }
     if (t.id === "darelist") { const list = t.value.split("\n").map(x => x.trim().slice(0, 120)).filter(Boolean).slice(0, 200); lsSet("gn-dares", {...dares(), list}); if (!list.length) t.value = DARES.join("\n"); } });
-  /* sound: any click unlocks it, on the TV and on the host */
-  addEventListener("click", () => { if (!["host", "screen"].includes(view) || AU.ctx) return; if (audioInit()) { AU.on = true; AU.ctx.resume?.(); if (view === "screen") { SFX.correct(4); cur ? cur.render() : draw(); } } }, true);
+  /* sound: any click on the TV unlocks it. The host page never makes any */
+  addEventListener("click", () => { if (view !== "screen" || AU.ctx) return; if (audioInit()) { AU.on = true; AU.ctx.resume?.(); SFX.correct(4); cur ? cur.render() : draw(); } }, true);
   SFX.beep = s => { const f = s <= 3 ? 1320 : 988; tone({f, type: "square", dur: .14, g: .16, wet: .05, filt: {f: 4200}}); tone({f: f / 2, dur: .16, g: .2, wet: 0}); };
   SFX.alarm = () => { for (let i = 0; i < 5; i++) { tone({f: 880, at: i * .5, type: "sawtooth", dur: .25, g: .3, wet: .1, filt: {f: 5200}}); tone({f: 660, at: i * .5 + .25, type: "sawtooth", dur: .25, g: .3, wet: .1, filt: {f: 5200}}); tone({f: 110, at: i * .5, dur: .45, g: .4, wet: 0}); } };
   const Countdown = { key: null, sec: -1, left: 1e9, armed: false,
@@ -6100,9 +6115,8 @@ window.Hub = (() => {
   let beat = 0; const ME = uid(), mine = () => lsGet("party-tv")?.id === ME; // with two TV windows open, one of them does the talking
   setInterval(() => {
     if (now() - beat > 800) { beat = now(); tally(); if (view === "screen") { tvJoin(); const t = tv(); if (!t || t.id === ME || AU.on && !t.sound) lsSet("party-tv", {at: beat, sound: AU.on, id: ME}); } else if (view === "host") { if (!cur) tvDot(); if (dareDlg.open && dareDlg.dataset.tv !== String(!!tv())) dareSync(); } }
-    Music.tick(!ptr.quiet && (view === "screen" ? mine() : view === "host" && !tv()?.sound) ? game() || "home" : null);
-    if (!cur || (view !== "screen" && view !== "host")) return;
-    if (view === "host" && tv()?.sound) return; // the TV is already making the noise
+    Music.tick(!ptr.quiet && view === "screen" && mine() ? game() || "home" : null);
+    if (!cur || view !== "screen") return;
     Countdown.step(cur.clock(), cur.timedOut(), s => { if (AU.on) SFX.beep(s); }, () => { if (AU.on) SFX.alarm(); });
   }, 100);
   addEventListener("error", e => { try { toast("Problem: " + String(e.message || "unknown").slice(0, 120)); } catch {} });
