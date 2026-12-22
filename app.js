@@ -2297,7 +2297,7 @@ var qrcode = function() {
 }));
 
 // Saved games only: text fields are escaped when drawn, everything else must never carry markup.
-window.scrub = (v, k) => Array.isArray(v) ? v.map(x => scrub(x, k)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([n, x]) => [n, scrub(x, /^(fakes|ans|raw)$/.test(k) ? "text" : n)])) : typeof v === "string" && /[<>&"'`]/.test(v) && !/^(name|members|q|a|ans|o|title|unit|tA|tB|text)$/.test(k) ? 0 : v;
+window.scrub = (v, k) => Array.isArray(v) ? v.map(x => scrub(x, k)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([n, x]) => [n, scrub(x, /^(fakes|ans|raw|facts)$/.test(k) ? "text" : n)])) : typeof v === "string" && /[<>&"'`]/.test(v) && !/^(name|members|q|a|ans|o|title|unit|tA|tB|text)$/.test(k) ? 0 : v;
 window.LOCAL_TEST = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
 window.LL = (() => {
 "use strict";
@@ -2406,8 +2406,8 @@ function draw() {
   let avail = allQ().filter(q => !used.has(q.id) && e.includes(q.c) && q.id !== cur);
   if (!avail.length) avail = allQ().filter(q => !used.has(q.id) && q.id !== cur);
   if (!avail.length) {
-    used.clear(); toast("Every question has now been asked once, so the bank is recycling. Tap Get fresh questions for new ones.", 6000);
-    avail = allQ().filter(q => q.id !== cur);
+    used = new Set([...used].slice(Math.ceil(used.size / 2))); toast("Every question has now been asked once, so the bank is recycling. Tap Get fresh questions for new ones.", 6000);
+    avail = allQ().filter(q => !used.has(q.id) && q.id !== cur);
   }
   if (!avail.length) return {id: "none", c: "misc", q: "No questions loaded. Ask one of your own!", a: "Host decides"};
   const by = {}; avail.forEach(q => (by[q.c] ||= []).push(q));
@@ -3684,6 +3684,7 @@ setInterval(() => {
   if (S.phase === "round" && document.visibilityState === "visible") frame(true);
 }, 400);
 return {
+  played: () => (lsGet(LS_HIST) || []).length, forget() { used.clear(); lsSet(LS_HIST, []); Hub.db().then(d => d?.doc("meta/history").set({used: []})).catch(e => console.warn(e)); },
   seats: phoneSeats, lobby: () => S.phase === "lobby", addSeat: phoneAdd, card: phoneCard, input: phoneVote, pickTeam: phonePick,
   show(v) { curView = v; lastPhase = null; fixOpen = false; boot(); },
   hide() { if (curView === "host" && S.phase === "round" && S.timer.running) act("toggleClock"); curView = ""; app.innerHTML = ""; FX.stopConfetti(true); },
@@ -3926,7 +3927,7 @@ async function loadContent() {
 }
 function pickFrom(list, cur) {
   let av = list.filter(x => !used.has(x.id) && x.id !== cur);
-  if (!av.length) { list.forEach(x => used.delete(x.id)); av = list.filter(x => x.id !== cur); if (av.length) toast("You've played all of these, so they'll start repeating. Ask Claude for more in setup.", 5000); }
+  if (!av.length) { const ids = new Set(list.map(x => x.id)), old = [...used].filter(id => ids.has(id)); old.slice(0, Math.ceil(old.length / 2)).forEach(id => used.delete(id)); av = list.filter(x => !used.has(x.id) && x.id !== cur); if (av.length) toast("You've played all of these, so they'll start repeating. Ask Claude for more in setup.", 5000); }
   if (!av.length) return null;
   const x = av[Math.floor(Math.random() * av.length)]; used.add(x.id); saveUsed(); return x;
 }
@@ -4507,6 +4508,7 @@ return {
   render,
   clock: () => S.phase === "links" && S.L?.clock?.running ? {key: "gn" + S.L.clock.endsAt, left: clockLeft()} : null,
   timedOut: () => S.flash?.k === "wrong" && !!S.flash.time && now() - S.flash.at < 4000,
+  played: () => (lsGet(LS_USED) || []).length, forget() { used.clear(); lsSet(LS_USED, []); Hub.db().then(d => d?.doc("meta/" + SLOT + "-used").set({ids: []})).catch(e => console.warn(e)); },
   teamCard(name) {
     const t = teamWith(name);
     if (S.phase === "lobby") return {t: "team", opts: S.teams.map(x => [x.id, x.name]), cur: t};
@@ -4805,7 +4807,7 @@ window.Phones = (() => {
     const all = m.seats(), cur = x.seats[g]; if (cur && all.some(p => p.id === cur)) return cur;
     const free = all.filter(p => !owner(g, p.id)), same = free.find(p => nameKey(p.name) === nameKey(x.name) && nameKey(x.name));
     if (same) x.seats[g] = same.id;
-    else if (cur === undefined && m.lobby()) x.seats[g] = m.addSeat(x.name) || null; // added once; a row the host deletes stays deleted
+    else if (cur === undefined && (m.lobby() || m.canJoin)) x.seats[g] = m.addSeat(x.name) || null; // added once; a row the host deletes stays deleted
     else if (cur) x.seats[g] = null; else return null;
     save(); return x.seats[g];
   }
@@ -4820,7 +4822,7 @@ window.Phones = (() => {
   }
   function push(x, force) {
     const c = card(x), left = c.left, s = JSON.stringify({...c, left: 0}), l = last[x.pid];
-    if (!force && l && l.s === s && now() - l.at < 8000) return;
+    if (!force && l && l.s === s && now() - l.at < (c.ink ? 8000 : 3000)) return;
     last[x.pid] = {s, at: now()}; link?.send(x.pid, {...c, name: x.name, left, g: gid() || ""});
   }
   function onMsg(pid, m) {
@@ -4886,7 +4888,7 @@ window.Phones = (() => {
 })();
 /* ================= the player's phone ================= */
 window.Play = (() => {
-  const app = $("#app-hub"); let link, c = null, until = 0, live = 0, at = 0, sent = null, sel = null, kick = null, key = "", j, err = "", typed = "", wl = null;
+  const app = $("#app-hub"); let link, c = null, until = 0, live = 0, at = 0, sent = null, sel = null, key = "", j, err = "", typed = "", wl = null;
   const send = m => link?.send(m);
   const act = m => { sent = {...m, a: "act", k: c.k, at: now()}; send(sent); draw(); };
   let offset = 0, bestRtt = 1e9;
@@ -4895,13 +4897,13 @@ window.Play = (() => {
     if (!m || typeof m !== "object") return; at = now();
     const before = JSON.stringify({...c, left: 0}), after = JSON.stringify({...m, left: 0});
     if (Number.isFinite(m.left)) until = now() + m.left; else until = 0;
-    c = m; if (c.k + c.t !== key) { key = c.k + c.t; sent = sel = kick = null; typing = ""; ink = []; }
-    if (c.t === "join" && c.msg) err = String(c.msg); if (c.done || c.t === "wait") sent = sel = kick = null;
+    c = m; if (c.k + c.t !== key) { key = c.k + c.t; sent = sel = null; typing = {}; ink = []; }
+    if (c.t === "join" && c.msg) err = String(c.msg); if (c.done || c.t === "wait") sent = sel = null;
     if (c.t !== "join" && c.name) { const s = lsGet("gn-me-" + j.room) || {}; lsSet("gn-me-" + j.room, {...s, name: c.name}); }
     if (before !== after) draw();
   }
   /* drawing: strokes on a 512 grid, short enough to travel in one message */
-  let typing = "", ink = [], pen = false;
+  let typing = {}, ink = [], pen = false;
   const inkSize = () => ink.reduce((n, s) => n + s.length * 3 + 1, 0);
   function inkPaint() { const x = $("#ink")?.getContext("2d"); if (!x) return; x.clearRect(0, 0, 1024, 1024); x.lineWidth = 14; x.lineCap = x.lineJoin = "round"; x.strokeStyle = "#171717";
     for (const s of ink) { x.beginPath(); x.moveTo(s[0][0] * 2, s[0][1] * 2); s.forEach(p => x.lineTo(p[0] * 2, p[1] * 2)); if (s.length === 1) x.lineTo(s[0][0] * 2 + .1, s[0][1] * 2); x.stroke(); } }
@@ -4915,6 +4917,8 @@ window.Play = (() => {
   const list = v => Array.isArray(v) ? v.slice(0, 40) : [];
   const opts = (o, cls = "") => `<div class="vlist">${o.map(([id, n]) => `<button class="vbtn ${cls}" data-opt="${esc(id)}">${esc(n)}</button>`).join("")}</div>`;
   function draw() {
+    if (c?.t === "air") app.dataset.g = "sub";
+    if (c?.t === "air") return AirPad.draw(app, c, c.name || "", m => { sent = {...m, a: "act", k: c.k, at: now()}; send(sent); });
     let b; const back = `<button class="ghost-cta" data-back>Go back</button>`, t = c?.t;
     if (!c) b = `<div class="panel"><h2>${live ? "Waiting for the host" : "Connecting"}</h2><p class="note">${live ? "The host needs Game Night open on their laptop." : "This takes a few seconds. If it stays here, try mobile data instead of Wi-Fi."}</p></div>`;
     else if (t === "join") b = `<form class="panel" id="joinform"><h2>What's your name?</h2><label class="note" for="jname">Use the name the host knows you by.</label><input class="fld" id="jname" maxlength="14" autocomplete="off" autocapitalize="words" enterkeyhint="go" value="${esc(typed || lsGet("gn-me-" + j.room)?.name || "")}" ${err ? `aria-describedby="jerr" aria-invalid="true"` : ""}>${err ? `<p class="note lit-red" id="jerr" role="alert">${esc(err)}</p>` : ""}<button class="big-cta">Join</button></form>`;
@@ -4922,26 +4926,25 @@ window.Play = (() => {
     else if (sent) b = `<div class="panel"><h2>Sending</h2><p class="note">Hold on a second.</p></div>`;
     else if (c.done) b = `<div class="panel"><h2>${t === "vote" ? "Vote cast" : "Locked in"}</h2>${c.mine ? `<p class="mine">${esc(c.mine)}</p>` : ""}<p class="note">${t === "vote" ? "Only the host can see who you picked." : "Look at the TV."}</p></div>`;
     else if (t === "num") b = `<h2 class="phq">${esc(c.q)}</h2><form class="typeans" id="ansform"><input class="fld ansin" id="ansin" inputmode="decimal" autocomplete="off" aria-label="Your guess" placeholder="Your guess${c.unit ? ` (${esc(c.unit)})` : ""}"><button class="big-cta">Lock in</button></form>`;
-    else if (t === "text") b = `<h2>${esc(c.h)}</h2><p class="note">${esc(c.p || "")}</p><form class="typeans" id="ansform"><textarea class="fld ansin" id="ansin" rows="3" maxlength="${Math.min(200, +c.max || 80)}" aria-label="Your answer"></textarea><button class="big-cta">Send it</button></form>`;
+    else if (t === "text") b = `<h2>${esc(c.h)}</h2><p class="note">${esc(c.p || "")}</p>${c.ink ? `<svg class="seen" viewBox="-12 -12 536 536" role="img" aria-label="The drawing to describe"><path id="seen"/></svg>` : ""}<form class="typeans" id="ansform"><textarea class="fld ansin" id="ansin" rows="3" maxlength="${Math.min(200, +c.max || 80)}" aria-label="Your answer"></textarea><button class="big-cta">Send it</button></form>`;
+    else if (t === "three") b = `<h2>Two truths and a lie</h2><form class="typeans" id="threeform">${["Something true", "Something else true", "The lie"].map((l, i) => `<label class="note" for="f${i}">${l}</label><input class="fld three ${i === 2 ? "lie" : ""}" id="f${i}" maxlength="80" autocomplete="off" enterkeyhint="${i === 2 ? "send" : "next"}">`).join("")}<p class="note lit-red" id="threeerr" role="status"></p><button class="big-cta">Send them</button></form>`;
     else if (t === "draw") b = `<h2>${esc(c.h)}</h2><p class="note">${esc(c.p || "")}</p><canvas class="ink" id="ink" width="1024" height="1024" role="img" aria-label="Drawing area. Draw with a finger or the mouse."></canvas><div class="inkbar"><button class="ghost-cta" data-ink="undo">Undo</button><button class="ghost-cta" data-ink="clear">Clear</button></div><button class="big-cta" data-ink="send">Done drawing</button>`;
     else if (t === "choose") b = `<h2>${esc(c.h)}</h2><div class="vlist">${list(c.opts).map(([i, x]) => `<button class="vbtn" data-opt="${esc(i)}">${esc(x)}</button>`).join("")}</div>`;
     else if (t === "pick") b = `<div class="panel"><h2>Which one is you?</h2><p class="note">Tap your own name.</p>${opts(list(c.opts))}</div>`;
     else if (t === "vote") { const who = list(c.opts).find(o => o[0] === sel); b = who ? `<div class="panel"><h2>Vote ${esc(who[1])} out?</h2><button class="big-cta" data-ok>Cast my vote</button>${back}</div>` : `<div class="panel"><h2>Who should leave ${c.team ? "your team" : "the line"}?</h2>${opts(list(c.opts), "out")}</div>`; }
-    else if (t === "ask" && c.kick && kick == null) b = `<div class="panel"><h2>How hard do you kick?</h2><p class="note">You're ${+c.depth || 0} metres down. Right: you rise that far. Wrong: you sink half of it.</p><div class="vlist">${[10, 20, 30].map(n => `<button class="vbtn" data-kick="${n}">${n} metres</button>`).join("")}</div></div>`;
-    else if (t === "ask") b = `<h2 class="phq">${esc(c.q)}</h2><form class="typeans" id="ansform"><input class="fld ansin" id="ansin" maxlength="40" autocomplete="off" autocorrect="off" enterkeyhint="done" aria-label="Your answer" placeholder="Type your answer"><button class="big-cta">Lock in</button></form>`;
-    else if (t === "tank") b = `<div class="panel"><h2>${c.risk ? "Grab a tank" : "Puncture a tank"}</h2><p class="note">${c.risk ? "You're safe if nobody else grabs yours and it isn't punctured." : "You got it right. Pick one to puncture."}</p><div class="tankpick">${Array.from({length: Math.min(6, +c.n || 0)}, (_, i) => `<button class="vbtn" data-c="${i}">${i + 1}</button>`).join("")}</div></div>`;
-    else b = `<div class="panel"><h2>${esc(c.h)}</h2>${c.mine ? `<p class="mine">${esc(c.mine)}</p>` : ""}<p class="note">${esc(c.p)}</p></div>`;
-    app.dataset.g = /^\w{1,8}$/.test(c?.g || "") ? c.g : ""; // the phone takes the colour of the game being played
-    app.innerHTML = `<div class="booth"><div class="bhead"><b>${esc(c?.name || "Game Night")}</b><span class="num" id="ptime">${until && !c.done ? mmss(until - now()) : ""}</span></div><p class="note" id="pconn" role="status">${conn()}</p>${b}</div>`;
+    else b = `<div class="panel">${Number.isInteger(c.diver) ? `<div class="airpic big">${diverSVG(c.diver, c.mood === "out" ? "out" : "calm")}</div>` : ""}<h2>${esc(c.h)}</h2>${c.mine ? `<p class="mine">${esc(c.mine)}</p>` : ""}<p class="note">${esc(c.p)}</p></div>`;
+    app.dataset.g = GAMES[c?.g] ? c.g : ""; // the phone takes the colour of the game being played
+    app.innerHTML = `<div class="booth"><div class="bhead"><b>${esc(c?.name || "Game Night")}${GAMES[c?.g] ? `<small>${GAMES[c.g].name}</small>` : ""}</b><span class="num" id="ptime">${until && !c.done ? mmss(until - now()) : ""}</span></div><p class="note" id="pconn" role="status">${conn()}</p>${b}</div>`;
     if (t === "draw" && !sent && !c.done) inkStart();
-    const inp = $("#ansin"); if (inp && typing) inp.value = typing; // a dropped connection redraws the page; keep what was typed
-    if (["ask", "num", "text"].includes(t) && !sent && !c.done) $("#ansin")?.focus();
+    for (const [i, v] of Object.entries(typing)) if ($("#" + i)) $("#" + i).value = v; // a dropped connection redraws the page; keep what was typed
+    if (["num", "text"].includes(t) && !sent && !c.done) $("#ansin")?.focus();
+    if (t === "text" && c.ink && !c.done && !sent) $("#seen")?.setAttribute("d", PartyRules.path(c.ink));
     if (t !== "join") { const h = app.querySelector("h2"); if (h) { h.tabIndex = -1; } }
   }
   const conn = () => !live ? "Reconnecting. Keep this page open." : c && now() - at > 22000 ? "Can't reach the host right now. Still trying." : "";
   async function wake() { try { if (!wl) { wl = await navigator.wakeLock?.request("screen"); wl?.addEventListener("release", () => wl = null); } } catch {} }
-  app.addEventListener("input", e => { if (e.target.id === "ansin") typing = e.target.value; });
-  app.addEventListener("submit", e => { if (e.target.id === "ansform") { e.preventDefault(); const v = $("#ansin").value.trim().slice(0, 200); if (v) act({text: v, kick: kick || 0}); return; } if (e.target.id !== "joinform") return; e.preventDefault(); typed = cleanName($("#jname").value); err = nameKey(typed) ? "" : "Type your name."; if (err) return draw(); e.target.querySelector("button").textContent = "Joining"; send({a: "join", name: typed}); });
+  app.addEventListener("input", e => { if (e.target.classList.contains("three")) $("#threeerr").textContent = ""; if (["ansin", "f0", "f1", "f2"].includes(e.target.id)) typing[e.target.id] = e.target.value; });
+  app.addEventListener("submit", e => { if (e.target.id === "threeform") { e.preventDefault(); const f = [0, 1, 2].map(i => $("#f" + i)), empty = f.find(x => !x.value.trim()); if (empty) { $("#threeerr").textContent = "Fill in all three."; return empty.focus(); } return act({three: f.map(x => x.value.trim())}); } if (e.target.id === "ansform") { e.preventDefault(); const v = $("#ansin").value.trim().slice(0, 200); if (v) act({text: v}); return; } if (e.target.id !== "joinform") return; e.preventDefault(); typed = cleanName($("#jname").value); err = nameKey(typed) ? "" : "Type your name."; if (err) return draw(); e.target.querySelector("button").textContent = "Joining"; send({a: "join", name: typed}); });
   app.addEventListener("click", e => {
     if (!j) return; wake(); const b = e.target.closest("button"), d = b?.dataset; if (!b || !c) return;
     if (d.ink) { if (d.ink === "undo") ink.pop(); if (d.ink === "clear") ink = []; if (d.ink === "send") return ink.length ? act({ink: PartyRules.pack(ink)}) : toast("Draw something first."); return inkPaint(); }
@@ -4951,8 +4954,6 @@ window.Play = (() => {
     if (d.opt && c.t === "team") return send({a: "team", id: d.opt});
     if (d.opt && c.t === "choose") return act({pick: +d.opt});
     if (d.opt && c.t === "vote") { sel = d.opt; return draw(); }
-    if (d.kick) { kick = +d.kick; return draw(); }
-    if (d.c) return act({c: +d.c, kick: kick || 0});
   });
   async function start(where) {
     j = where; document.title = "Game Night phone"; draw();
@@ -4961,7 +4962,7 @@ window.Play = (() => {
     try { try { link = await go(me?.saved); } catch { link = await go(null); } } catch { app.innerHTML = `<div class="booth"><div class="panel"><h2>That link didn't work</h2><p class="note">Scan the code on the TV again.</p></div></div>`; return; }
     lsSet("gn-me-" + j.room, {...me, saved: link.saved});
     let i = 0; [0, 400, 900, 1500, 2500].forEach(d => setTimeout(() => send({a: "sync", t: now()}), d)); setInterval(() => send({a: "sync", t: now()}), 15000);
-    setInterval(() => { if (++i % 10 === 0) { if (sent && now() - sent.at > 1500) { sent.at = now(); send(sent); } else if (i % 20 === 0 || !c) send({a: "hi", need: !c || now() - at > 12000 ? 1 : 0}); }
+    setInterval(() => { if (++i % 3 === 0 && sent && now() - sent.at > 1200) { sent.at = now(); send(sent); } if (i % 10 === 0) { if (sent && now() - sent.at > 1500) { sent.at = now(); send(sent); } else if (i % 20 === 0 || !c) send({a: "hi", need: !c || now() - at > 12000 ? 1 : 0}); }
       if (c?.t === "draw" && !c.done && !sent && ink.length && until && now() > until) act({ink: PartyRules.pack(ink)}); // out of time: send what's there
       const e = $("#ptime"); if (e) { const s = until && !c?.done ? mmss(until - now()) : ""; if (e.textContent !== s) e.textContent = s; }
       const p = $("#pconn"), s = conn(); if (p && p.textContent !== s) p.textContent = s; }, 250);
@@ -5016,18 +5017,28 @@ const HOW = (() => {
       {h: "Three strikes and they can steal", p: "Name answers one at a time. After three misses, the other team gets one guess to take all the points.", say: "Your team takes turns, no helping. Three misses and the other side can huddle and steal everything with one good answer.", v: row(box("Miss", "bad"), box("Miss", "bad"), box("Miss", "bad"), to, box("Steal", "gold"))}
     ],
     sub: [
-      {h: "You have three breaths", p: `A question comes up. Type your answer on ${phone}. Small spelling mistakes are fine.`, say: own ? "Everyone answers at the same time on their own phone. Don't worry about spelling, it fixes small typos." : "The phone goes round. When it's yours, you have a few seconds to type an answer, then pass it on.", v: row(tel("Biggest shark?", "Whale shark"), to, lungs(3))},
-      {h: "Wrong? Grab an air tank", p: "You're safe if nobody else grabs the same tank and it isn't punctured. Otherwise you lose a breath.", say: "If you miss, you pick a numbered tank. If somebody else picked the same one, you both lose a breath.", v: row(box("1"), box("2", "bad"), box("3"), to, lungs(2))},
-      {h: "Right? Puncture one", p: "Everyone who got it right secretly picks a tank to puncture. The most-picked tank bursts.", say: "If you got it right, you get to be mean. Guess which tank they'll grab and pop it.", v: row(box("1"), box("2", "on"), box("3"), to, box("Burst", "bad"))},
-      {h: "Race to the surface", p: "Out of breath? Two right answers in a row bring you back. At the end, five questions decide who surfaces first. Kick harder for more risk.", say: "Nobody is ever fully out. In the last part you choose how hard to swim. Get it right and you shoot up, get it wrong and you sink half as far.", v: row(box("10 m"), box("20 m"), box("30 m", "on"), to, box("Surface", "gold"))}
+      {h: "One leaking tank", p: "A category comes up. Whoever has the tank names something that fits, and it swims to the next diver.", say: own ? "There's one air tank and it's leaking. When it's yours, type anything in the category to get rid of it. You can type your answer early and send it when the tank reaches you." : "There's one air tank and it's leaking. When the phone's yours, type anything in the category, then pass the phone on.", v: row(box("An animal", "gold"), to, tel("It's yours", "Penguin"), to, box("Next diver", "on"))},
+      {h: "Nobody knows when it runs out", p: "Hold it when it empties and you lose a breath. You have three. Last one breathing wins.", say: "I can't see the timer either. No repeats, and don't freeze. If it shakes, get rid of it fast.", v: row(box("Tick"), box("Tick"), box("Out of air", "bad"), to, lungs(2))},
+      {h: "Make a deep cut", p: "Name something unusual and you choose who gets the tank.", say: "Dog just passes it along. Axolotl is a deep cut, and you get to throw the tank at anyone you like. Clever answers are weapons.", v: row(box("Dog"), box("Axolotl", "on"), to, box("Pick anyone", "gold"))},
+      ...own ? [{h: "Out of air? Swim back", p: "When you're out, call who runs out next. Get it right and you're back in with one breath. You only get one comeback.", say: "Being out isn't the end. Before each tank, guess who's going to freeze. If you're right, you're back in the game.", v: row(box("I say Ben"), to, box("Ben runs out", "bad"), to, lungs(1))}] : []
+    ],
+    pc: [
+      {h: "Draw a silly scene", p: "Everyone gets a different one on their phone. Draw it with your finger. No letters or numbers.", say: "You each get a scene, like a cat driving a bus. You've got a minute. It doesn't need to be good, and it's funnier if it isn't.", v: row(tel("Draw", "a cat driving a bus"))},
+      {h: "Then it moves on", p: "The next person sees only your drawing and writes what they think it is. The next one draws that.", say: "Your drawing goes to somebody else, who has to describe it. Then somebody draws their description. It goes wrong very quickly.", v: row(doodle(crab), to, box("An angry sun", "on"), to, doodle("M50 28a22 22 0 1 0 .1 0M50 8v10M50 82v10M8 50h10M82 50h10M20 20l8 8M80 20l-8 8M40 46l8 4M60 46l-8 4M42 62q8-8 16 0"))},
+      {h: "See what became of it", p: "The TV shows each story page by page. Then vote for the best one.", say: "We'll go through them one page at a time. Own up when it's yours.", v: row(box("Page 1"), box("Page 2"), box("Page 3"), to, box("Best story", "gold"))}
+    ],
+    ol: [
+      {h: "Two truths and one lie", p: "Write two true things about yourself and one you made up.", say: "Pick truths that sound fake and a lie that sounds boring. Nobody sees which is which.", v: row(stack(box("I've met a prime minister"), box("I can't whistle"), box("I have a twin", "on")))},
+      {h: "Spot the lie", p: "One person reads out all three. Ask them anything, then vote on your phone.", say: "When it's your turn, read all three out in the same voice. Everyone else, ask questions and watch their face.", v: row(tel("Which is the lie?", "I have a twin"))},
+      {h: "Fool them or find them", p: "2 points for spotting a lie. 1 point for each person your own lie fools.", say: "So it pays to be a good liar and a good detective.", v: row(box("Spotted it · +2", "on"), box("Fooled 3 · +3", "gold"))}
     ],
     bp: [
       {h: "Every answer is a number", p: "Nobody expects you to know it. Type your best guess on your phone.", say: "You won't know most of these, and that's the point. Just get as close as you can.", v: row(tel("Keys on a piano?", "90"))},
       {h: "Closest guesses score", p: "3 points for the closest, then 2, then 1. Get it exactly right for 2 extra.", say: "Too high or too low doesn't matter, only how close you are. Dead on gets you five points.", v: row(box("90 · +3", "on"), box("88", "gold"), box("80 · +2"), box("120 · +1"))}
     ],
     wb: [
-      {h: "A strange word appears", p: "It's a real word that hardly anyone knows. Write a fake meaning on your phone that sounds true.", say: "The word is real. You're making up what it means. Make it sound like a dictionary, not a joke, or nobody will fall for it.", v: row(box("Zarf", "gold"), to, tel("A small", "wooden boat"))},
-      {h: "Find the real meaning", p: "All the fakes are mixed in with the real one. Vote for the one you believe.", say: "I'll read them all out. One is real and the rest are yours. Try to keep a straight face when I read your one.", v: row(stack(box("A small wooden boat"), box("A holder for a hot cup", "on"), box("A kind of fern")))},
+      {h: "A strange word appears", p: "It's a real word that hardly anyone knows. Write a fake meaning on your phone that sounds true.", say: "The word is real. You're making up what it means. Make it sound like a dictionary, not a joke, or nobody will fall for it.", v: row(box("Nurdle", "gold"), to, tel("A small", "wooden boat"))},
+      {h: "Find the real meaning", p: "All the fakes are mixed in with the real one. Vote for the one you believe.", say: "I'll read them all out. One is real and the rest are yours. Try to keep a straight face when I read your one.", v: row(stack(box("A small wooden boat"), box("A blob of toothpaste", "on"), box("A kind of fern")))},
       {h: "Score by being right, or sneaky", p: "2 points for finding the real one. 1 point for every person your fake fools.", say: "So there are two ways to win: know your words, or be a very good liar.", v: row(box("Found it · +2", "on"), box("Fooled 3 people · +3", "gold"))}
     ],
     ha: [
@@ -5072,300 +5083,241 @@ window.How = (() => {
     button: g => `<button class="howbtn" data-how="${g}">How to play</button>`
   };
 })();
-/* ================= Low Air: divers answer in turn on one passed phone; wrong answers cost air ================= */
-const LS_SUB = "sub-state-v1", SUB_ROUNDS = [5, 8, 12], RISE_Q = 5, MAX_DIVERS = 20, PASS = 3000, GRACE = 1500;
+/* ================= Low Air: one leaking tank goes round the divers; name something in the category to get rid of it ================= */
+const LS_SUB = "sub-state-v2", PASS = 3000, MAX_DIVERS = 16;
 // Rules, kept free of the page so they can be tested on their own.
-const DiveRules = {
-  tanks: risk => Math.min(6, Math.max(3, risk.length + 1)),
-  // A tank saves you if you alone grabbed it and it isn't punctured. The most-picked tank is punctured; ties go to `rnd`.
-  tankResult(risk, picks, n, rnd) {
-    const votes = Array(n).fill(0); for (const [id, c] of Object.entries(picks)) if (!risk.includes(id)) votes[c]++;
-    const max = Math.max(...votes), top = votes.map((v, i) => v === max ? i : -1).filter(i => i >= 0), burst = top[Math.floor(rnd * top.length)];
-    const grabs = risk.map(id => picks[id]).filter(c => c != null);
-    return {burst, hit: risk.filter(id => picks[id] == null || picks[id] === burst || grabs.filter(c => c === picks[id]).length > 1)};
-  },
-  // Who takes the phone, in what order: the first person moves along one place each round so nobody always goes first.
-  order: (ids, round) => ids.map((_, i) => ids[(i + Math.max(0, round - 1)) % ids.length]),
-  // Passing time sits in front of the answer time. `own`: everyone answers at once on their own phone.
-  turnClock: (t, sec, own) => ({passUntil: own ? 0 : t + PASS, endsAt: t + (own ? 0 : PASS) + sec * 1000}),
-  // The phone has just shown this turn: the pass starts now, so a slow connection never eats answer time.
-  turnSeen: (c, t, sec) => t > c.endsAt ? null : DiveRules.turnClock(t, sec, false),
-  // A typed answer counts if it is the same after tidying (case, accents, "the", 8 or eight), a near miss of a long-enough word,
-  // or most of the answer (Everest for Mount Everest, but not Blue for Blue whale). The host can still overrule it.
-  N: ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"],
-  norm: x => String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]+/g, " ").trim().split(/\s+/).filter(Boolean).map(w => /^\d+$/.test(w) && DiveRules.N[+w] ? DiveRules.N[+w] : w).filter((w, i) => i || !["the", "a", "an"].includes(w)).join(" "),
+const AirRules = {
+  FLOOR: 6000, // whoever is handed the tank always gets at least this long
+  norm: x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9 ]+/g, " ").trim().split(/\s+/).filter((w, i) => w && (i || !["the", "a", "an", "some"].includes(w))).join(" "),
+  one: x => x.length > 3 ? x.replace(/ies$/, "y").replace(/s$/, "") : x, // dogs counts as dog
   dist(p, q) { const d = Array.from({length: p.length + 1}, (_, i) => [i, ...Array(q.length).fill(0)]); for (let j = 1; j <= q.length; j++) d[0][j] = j;
     for (let i = 1; i <= p.length; i++) for (let j = 1; j <= q.length; j++) { d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (p[i - 1] === q[j - 1] ? 0 : 1)); if (i > 1 && j > 1 && p[i - 1] === q[j - 2] && p[i - 2] === q[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1); }
     return d[p.length][q.length]; },
-  room: (p, q) => Math.min(p.length, q.length) >= 8 ? 2 : Math.min(p.length, q.length) >= 4 ? 1 : 0, // how many typos a word of this length may have
-  // A typed answer counts if it is the same after tidying (case, accents, "the", 8 or eight), a near miss of a long-enough word,
-  // or most of the answer (Everest for Mount Everest, but not Blue for Blue whale). The host can still overrule it.
-  matches(typed, answer) {
-    const R = DiveRules, t = R.norm(typed), a = R.norm(answer); if (!t || !a) return false; if (t === a) return true;
-    if (R.dist(t, a) <= R.room(t, a)) return true;
-    const [short, long] = t.length < a.length ? [t, a] : [a, t];
-    return short.length >= 4 && short.length * 2 > long.length && ` ${long} `.includes(` ${short} `);
+  // Which answer in the category did they mean? {i, deep} or {no: "empty" | "list" | "used"}. Exact first, then plurals and spacing, then a typo or two, then "brown bear" for bear.
+  find(text, cat, used) {
+    const R = AirRules, t = R.norm(text); if (!t) return {no: "empty"};
+    const names = cat.a.flatMap((x, i) => x.split("=").map(w => [R.norm(w), i])), flat = x => R.one(x).replace(/ /g, "");
+    let hit = names.find(([w]) => w === t) || names.find(([w]) => flat(w) === flat(t));
+    if (!hit) { let best = 9; for (const n of names) { const len = Math.min(n[0].length, t.length), room = len >= 8 ? 2 : len >= 5 ? 1 : 0; if (!room || Math.abs(n[0].length - t.length) > room) continue; const d = R.dist(t, n[0]); if (d <= room && d < best) { best = d; hit = n; } } }
+    if (!hit && t.includes(" ")) { const last = R.one(t.split(" ").at(-1)); if (last.length > 2) hit = names.find(([w]) => R.one(w) === last); }
+    return !hit ? {no: "list"} : used.includes(hit[1]) ? {no: "used", i: hit[1]} : {i: hit[1], deep: hit[1] >= cat.c};
   },
-  // Autocorrect on lock-in: snap a near miss to the closest answer the game knows (every option in the bank, so it never gives an answer away).
-  correct(typed, words) {
-    const R = DiveRules, raw = String(typed || "").trim(), t = R.norm(raw); if (!t) return {text: raw, fixed: false};
-    let best = null, bd = Infinity;
-    for (const w of words) { const n = R.norm(w); if (n === t) return {text: w, fixed: false}; const d = R.dist(t, n); if (d <= R.room(t, n) && d < bd) { bd = d; best = w; } }
-    return best ? {text: best, fixed: true} : {text: raw, fixed: false};
-  },
-  riseBy: (kick, right) => right ? kick : -Math.round(kick / 2),
-  winners: ps => { const top = ps.some(p => p.depth <= 0) ? ps.filter(p => p.depth <= 0) : ps.filter(p => p.depth === Math.min(...ps.map(x => x.depth))); const best = Math.max(...top.map(p => p.score)); return top.filter(p => p.score === best).map(p => p.id); }
+  fuse: (level, speed, rnd) => Math.max(12000, Math.min(45000, Math.round((20000 + 20000 * rnd) * Math.pow(.93, level) * speed))),
+  hand(t, left, own) { const passUntil = own ? 0 : t + PASS; return {passUntil, endsAt: (passUntil || t) + Math.max(left, AirRules.FLOOR)}; },
+  next(ps, id) { const i = ps.findIndex(p => p.id === id); for (let n = 1; n <= ps.length; n++) { const p = ps[(i + n) % ps.length]; if (p.air > 0 && p.id !== id) return p.id; } return id; },
+  over: ps => { const alive = ps.filter(p => p.air > 0); return alive.length > 1 ? null : alive[0]?.id || ps[0]?.id || null; },
+  backIn: (calls, gone, ps) => Object.keys(calls).filter(id => calls[id] === gone && ps.some(p => p.id === id && p.air <= 0 && !p.back))
+};
+const SUITS = ["#E9A23B", "#D9574A", "#6FA8DC", "#7DBE72", "#B48CF0", "#F08DB4", "#E8D45C", "#5FC4B8"];
+// A diver in an old brass helmet; the face follows what is happening to them.
+const diverSVG = (n, mood) => { const c = SUITS[n % SUITS.length], eyes = {calm: `<circle cx="51" cy="49" r="3.4"/><circle cx="69" cy="49" r="3.4"/>`, panic: `<circle cx="50" cy="48" r="6" fill="#fff" stroke="#131313" stroke-width="2.5"/><circle cx="70" cy="48" r="6" fill="#fff" stroke="#131313" stroke-width="2.5"/><circle cx="50" cy="48" r="2"/><circle cx="70" cy="48" r="2"/>`, out: `<path d="M46 45l8 8M54 45l-8 8M66 45l8 8M74 45l-8 8" stroke="#131313" stroke-width="3" stroke-linecap="round"/>`}[mood], mouth = {calm: `<path d="M53 59q7 5 14 0" fill="none" stroke="#131313" stroke-width="3" stroke-linecap="round"/>`, panic: `<ellipse cx="60" cy="61" rx="5" ry="4"/>`, out: `<path d="M53 62h14" stroke="#131313" stroke-width="3" stroke-linecap="round"/>`}[mood];
+  return `<svg viewBox="0 0 120 158" aria-hidden="true"><g stroke="#131313" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M44 132l-14 20h24l6-18M76 132l14 20H66l-6-18" fill="#3B3934"/><path d="M34 92q26-12 52 0l6 42q-32 10-64 0z" fill="${c}"/><path d="M36 98q-16 10-16 28M84 98q16 10 16 28" fill="none" stroke-width="13"/><path d="M36 98q-16 10-16 28M84 98q16 10 16 28" fill="none" stroke="${c}" stroke-width="6"/><path d="M40 86h40l5 12H35z" fill="#C98F2E"/><circle cx="60" cy="50" r="36" fill="#E8B44C"/><path d="M52 14v-7h16v7" fill="#C98F2E"/><circle cx="60" cy="52" r="23" fill="#DDF4F6"/><path d="M28 34l6 4M92 34l-6 4M28 68l6-3M92 68l-6-3"/></g><g fill="#131313">${eyes}${mouth}</g><path d="M46 38q6-7 14-7" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>`; };
+const lungsHTML = (n, max) => `<span class="lungs" role="img" aria-label="${n} breaths left">${Array.from({length: Math.max(n, max)}, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</span>`;
+/* The answer pad, on a player's own phone or the shared one. It is patched, never redrawn, so the keyboard stays up and you can type ahead. */
+const AirPad = {
+  draw(root, c, name, act) {
+    let el = root.querySelector("#air");
+    if (!el) { root.innerHTML = `<div class="booth" id="air"><div class="bhead"><b class="airme"></b><span class="airlungs"></span></div><p class="note" id="pconn" role="status"></p><div class="airhead"><div class="airq"></div><div class="airpic"></div></div><div class="airstate" role="status"><h2></h2><p></p></div><div class="airaim vlist"></div><form class="typeans" id="airform"><input class="fld ansin" id="airin" maxlength="40" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Your answer" placeholder="Type your answer"><button class="big-cta">Send</button></form><p class="airlog note"></p></div>`; el = root.querySelector("#air");
+      el.querySelector("#airform").addEventListener("submit", e => { e.preventDefault(); const i = el.querySelector("#airin"), v = i.value.trim(); i.focus(); if (!v || el.dataset.st !== "hold") return; i.value = ""; el.querySelector(".airstate p").textContent = `Checking "${v}"`; AirPad.act({text: v, n: now()}); });
+      el.addEventListener("click", e => { const b = e.target.closest("[data-to]"); if (b) AirPad.act({to: +b.dataset.to}); }); }
+    AirPad.act = act; const st = c.aim ? "aim" : c.st, was = el.dataset.st, $$ = q => el.querySelector(q), txt = (q, v) => { if ($$(q).textContent !== v) $$(q).textContent = v; };
+    el.dataset.st = st; txt(".airme", name); txt(".airq", c.q); $$(".airlungs").innerHTML = lungsHTML(+c.air || 0, +c.max || 3);
+    const why = {list: `"${c.no?.text}" isn't on the list`, used: `"${c.no?.text}" has been said`, empty: "Type something first"}[c.no?.why];
+    const [h, p] = {hold: ["It's yours", why || "Name one, fast"], aim: ["Deep cut", "Nobody else thought of that. Who gets the tank?"], wait: [`${c.who} has it`, "Have your next answer ready"], ready: [c.mine ? "You start" : `${c.who} starts`, "Get an answer ready"], paused: ["Paused", "The host has paused the game"], boom: [c.mine ? "You ran out" : `${c.who} ran out`, c.mine ? "You lose a breath" : "Next tank coming"]}[st] || ["Look at the TV", ""];
+    txt(".airstate h2", h); txt(".airstate p", p); $$(".airstate").classList.toggle("bad", !!c.no && st === "hold");
+    const mood = st === "hold" || st === "aim" ? "panic" : st === "boom" && c.mine ? "out" : "calm", pic = $$(".airpic"); if (pic.dataset.m !== c.me + mood) { pic.dataset.m = c.me + mood; pic.innerHTML = diverSVG(+c.me || 0, mood); }
+    $$(".airaim").innerHTML = st === "aim" ? c.aim.map(([i, n]) => `<button class="vbtn" data-to="${+i}">${esc(n)}</button>`).join("") : ""; $$("#airform").hidden = st === "aim"; $$("#airform button").disabled = st !== "hold";
+    txt(".airlog", c.log?.length ? "Said: " + c.log.join(", ") : "");
+    if (st === "hold" && was !== "hold") { navigator.vibrate?.(120); $$("#airin").focus(); }
+  }
 };
 window.SUB = (() => {
-  const app = $("#app-sub");
-  let curView = "", db = null, ref = null, connected = false, S, MC = [], GEN = [], used = new Set(), loaded = false, sampleApi = null, genBusy = false, lastPhase = null, undo = [];
-  const fresh = k => ({rev: k?.rev || 0, phase: "lobby", ps: k?.ps || [], rounds: k?.rounds || 8, sec: k?.sec || 20, fix: {}, pre: null, raw: {}, order: [], turn: 0, passUntil: 0, hold: false, round: 0, q: null, ans: {}, kick: {}, own: !!window.Phones, risk: [], picks: {}, res: null, endsAt: 0, k: "", win: [], timed: false});
-  const sane = s => s && typeof s === "object" && Array.isArray(s.ps) && s.phase ? {...fresh(), ...(s = window.scrub(s)), ps: s.ps.filter(p => p?.id && typeof p.name === "string"), ...(["ask", "tank", "rise"].includes(s.phase) && !s.order?.length ? {phase: "lobby"} : {})} : null;
+  const app = $("#app-sub"), R = AirRules, LEVELS = [["Relaxed", 1.35], ["Normal", 1], ["Frantic", .7]];
+  let curView = "", db = null, ref = null, connected = false, BANK = [], S, bc = null, sceneKey = "", seen = {};
+  const blank = () => ({id: uid().slice(0, 5), name: "", air: 3, back: false, said: 0});
+  const fresh = k => ({rev: k?.rev || 0, phase: "lobby", ps: k?.ps || [], set: k?.set || {air: 3, speed: 1}, round: 0, cat: {title: ""}, ci: -1, past: k?.past || [], holder: null, endsAt: 0, at: 0, passUntil: 0, hold: false, rest: 0, own: !!window.Phones, aim: false, tries: 0, no: null, used: [], log: [], calls: {}, gone: null, saved: [], missed: [], last: null, win: null, k: ""});
+  const sane = s => s && typeof s === "object" && Array.isArray(s.ps) && s.phase ? {...fresh(), ...(s = window.scrub(s)), set: {...fresh().set, ...(s.set || {})}, ps: s.ps.filter(p => p?.id && typeof p.name === "string").map(p => ({...blank(), ...p, air: +p.air || 0})), ...(["ready", "play", "blown"].includes(s.phase) && !s.ps.some(p => p.id === s.holder) ? {phase: "lobby"} : {})} : null;
   S = sane(lsGet(LS_SUB)) || fresh();
-  let bc = null; try { bc = new BroadcastChannel("party-sub"); } catch {}
-  const OPEN = ["ask", "tank", "rise"], isOpen = () => OPEN.includes(S.phase);
-  const passing = () => isOpen() && !S.own && now() < S.passUntil, whoId = () => S.order[S.turn], who = () => P(whoId());
-  const left = () => S.endsAt ? Math.max(0, S.endsAt - now()) : 0;
-  const P = id => S.ps.find(p => p.id === id), pool = () => MC.concat(GEN);
+  try { bc = new BroadcastChannel("party-sub"); } catch {}
+  const P = id => S.ps.find(p => p.id === id), nm = id => P(id)?.name || "", live = () => ["ready", "play", "blown"].includes(S.phase), passing = () => S.phase === "play" && now() < S.passUntil, alive = () => S.ps.filter(p => p.air > 0), nice = w => w.replace(/^./, c => c.toUpperCase());
   let writing = false, dirty = false;
   async function commit() {
-    lsSet(LS_SUB, S); try { bc?.postMessage(S); } catch {}
+    S.rev++; lsSet(LS_SUB, S); try { bc?.postMessage(S); } catch {} window.Phones?.flush?.(); render();
     if (!ref) return; dirty = true; if (writing) return; writing = true;
-    while (dirty) { dirty = false; try { await ref.set(JSON.parse(JSON.stringify(S))); } catch (e) { console.warn(e); } }
-    writing = false;
+    while (dirty) { dirty = false; try { await ref.set(JSON.parse(JSON.stringify(S))); } catch (e) { console.warn(e); } } writing = false;
   }
-  function act(fn, ...a) {
-    const snap = JSON.stringify(S), rev = S.rev;
-    if (A[fn](...a) === false) return;
-    if (JSON.stringify(S) === snap) return render();
-    if (!["answer", "answer2", "tap", "seen", "skip", "pause", "resume"].includes(fn)) { undo.push(snap); if (undo.length > 20) undo.shift(); }
-    S.rev = rev + 1; commit(); render();
+  /* ---------- the round ---------- */
+  function start() {
+    const named = S.ps.filter(p => p.name.trim()); if (named.length < 2) return toast("Low Air needs at least two divers."); if (!BANK.length) return toast("Still loading. Try again in a second.");
+    S.ps = named.map(p => ({...p, name: p.name.trim(), air: S.set.air, back: false, said: 0})); S.round = 0; S.win = null; S.gone = null; S.own = !!window.Phones; tank(S.ps[Math.floor(Math.random() * S.ps.length)].id);
   }
-  function draw() {
-    let av = pool().filter(r => !used.has(hash(normKey(r[0])))); if (!av.length) { used.clear(); av = pool(); }
-    const r = av[Math.floor(Math.random() * av.length)]; used.add(hash(normKey(r[0]))); lsSet("sub-used", [...used]);
-    const o = r.slice(1).map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-    return {q: r[0], o, a: o.indexOf(r[1])};
+  function tank(first) { // a new tank and a new category
+    let open = BANK.map((_, i) => i).filter(i => !S.past.includes(BANK[i].q)); if (!open.length) { S.past = S.past.slice(-Math.floor(BANK.length / 2)); toast("You've played every category, so they're starting again.", 6000); open = BANK.map((_, i) => i).filter(i => !S.past.includes(BANK[i].q)); }
+    const ci = open[Math.floor(Math.random() * open.length)]; S.past.push(BANK[ci].q);
+    Object.assign(S, {phase: "ready", round: S.round + 1, ci, cat: {title: BANK[ci].q}, holder: first, at: now() + 4200, endsAt: 0, passUntil: 0, hold: false, aim: false, tries: 0, no: null, used: [], log: [], calls: {}, saved: [], missed: [], last: null, k: uid()}); commit();
   }
-  const startTurn = () => { S.k = S.phase + S.round + "-" + S.turn + "-" + uid(); Object.assign(S, DiveRules.turnClock(now(), S.sec, S.own)); S.timed = false; S.hold = false; };
-  const open = phase => { S.own = !!window.Phones; S.phase = phase; S.ans = {}; S.fix = {}; S.pre = null; S.raw = {}; S.picks = {}; S.kick = {}; S.res = null; S.order = DiveRules.order(need().map(p => p.id), S.round); S.turn = 0; startTurn(); };
-  const need = () => S.phase === "tank" ? S.ps.filter(p => S.risk.includes(p.id) || !p.out) : S.ps;
-  const got = () => need().filter(p => answered(p.id)).length;
-  const correct = () => S.q.o[S.q.a], ok = id => S.fix?.[id] ?? DiveRules.matches(S.ans[id], correct());
-  function scoreAsk() { S.ps = JSON.parse(JSON.stringify(S.pre)); const right = S.ps.filter(p => ok(p.id)).map(p => p.id), back = [];
-    for (const p of S.ps) { const r = right.includes(p.id); if (r) p.score += 100; p.streak = r ? p.streak + 1 : 0; if (p.out && p.streak >= 2) { p.out = false; p.air = 1; back.push(p.id); } }
-    S.risk = S.ps.filter(p => !p.out && !right.includes(p.id)).map(p => p.id); S.res = {right, back}; }
-  function scoreRise() { S.ps = JSON.parse(JSON.stringify(S.pre)); S.res = {moves: {}}; for (const p of S.ps) { const kick = S.kick[p.id] || 10, m = DiveRules.riseBy(kick, ok(p.id)); S.res.moves[p.id] = m; p.depth = Math.max(0, p.depth - m); } }
-  let DICT = null; const dict = () => DICT ||= [...new Set(pool().flatMap(r => r.slice(1)))]; // every option in the bank, so a correction never hints at the answer
-  const fixUp = (id, v) => { const c = DiveRules.correct(v, dict()); if (c.fixed) S.raw = {...S.raw, [id]: v}; return c.text; };
-  const typed = v => String(v ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
-  const answered = id => (S.phase === "tank" ? S.picks : S.ans)[id] != null;
-  const nextTurn = timed => { if (!S.own && S.turn + 1 < S.order.length) { S.turn++; startTurn(); } else A.close(timed); };
-  const A = {
-    remove(id) { S.ps = S.ps.filter(p => p.id !== id); const i = S.order.indexOf(id); if (i < 0) return; S.order.splice(i, 1); if (!isOpen()) return; if (!S.ps.length) { S = {...fresh(S), ps: []}; return; } if (S.own) { if (got() >= need().length) A.close(false); } else if (i < S.turn) S.turn--; else if (i === S.turn) { if (S.turn >= S.order.length) A.close(false); else startTurn(); } },
-    addRows() { for (let i = 0; i < 5 && S.ps.length < MAX_DIVERS; i++) S.ps.push(blank()); },
-    set(k, v) { S[k] = +v; },
-    start() { const named = S.ps.filter(p => p.name.trim()); if (named.length < 2) return toast("Add at least two players."), false; S.ps = named.map(p => ({...p, name: p.name.trim()})); S.ps.forEach(p => Object.assign(p, {air: 3, out: false, score: 0, streak: 0, depth: 0})); S.round = 1; S.win = []; S.q = draw(); open("ask"); },
-    answer(c, kick) { const id = whoId(); if (S.phase === "tank") S.picks[id] = c; else { S.ans[id] = fixUp(id, c); if (S.phase === "rise") S.kick[id] = kick; } nextTurn(false); },
-    seen() { const c = DiveRules.turnSeen(S, now(), S.sec); if (!c) return false; Object.assign(S, c); },
-    answer2(id, v, kick) { if (S.phase === "tank") S.picks[id] = v; else { S.ans[id] = fixUp(id, v); if (S.phase === "rise") S.kick[id] = kick; } if (need().every(p => answered(p.id))) A.close(false); },
-    tap(id, c, kick) { if (S.phase === "tank") S.picks[id] = c; else { S.ans[id] = c === "right" ? correct() : "(wrong)"; if (S.phase === "rise") S.kick[id] = kick; } if (need().every(p => answered(p.id))) A.close(false); },
-    skip(timed) { if (!isOpen()) return false; nextTurn(timed); },
-    pause() { if (!isOpen()) return false; S.hold = true; S.endsAt = 0; S.passUntil = 0; },
-    resume() { if (!isOpen()) return false; startTurn(); },
-    close(timed) {
-      if (!isOpen()) return false; S.endsAt = 0; S.passUntil = 0; S.hold = false; S.timed = !!timed;
-      if (S.phase === "ask") {
-        S.pre = JSON.parse(JSON.stringify(S.ps)); scoreAsk(); S.phase = "asked";
-      } else if (S.phase === "tank") {
-        S.res = DiveRules.tankResult(S.risk, S.picks, DiveRules.tanks(S.risk), Math.random());
-        for (const id of S.res.hit) { const p = P(id); if (p) { p.air--; if (p.air <= 0) { p.air = 0; p.out = true; p.streak = 0; } } } S.phase = "tanked";
-      } else {
-        S.pre = JSON.parse(JSON.stringify(S.ps)); scoreRise(); S.phase = "risen";
-      }
-    },
-    mark(id) { if (!S.pre || !["asked", "risen"].includes(S.phase) || !P(id)) return false; S.fix = {...S.fix, [id]: !ok(id)}; S.phase === "asked" ? scoreAsk() : scoreRise(); }, // the host overrules the automatic check
-    next() {
-      if (S.phase === "asked" && S.risk.length) return open("tank");
-      if (S.phase === "asked" || S.phase === "tanked") {
-        if (S.round >= S.rounds) { S.phase = "riseIntro"; S.round = 0; S.ps.forEach(p => p.depth = p.out ? 110 : 100 - 8 * p.air); return; }
-        S.round++; S.q = draw(); return open("ask");
-      }
-      if (S.phase === "riseIntro" || S.phase === "risen") {
-        if (S.phase === "risen" && (S.round >= RISE_Q || S.ps.some(p => p.depth <= 0))) { S.win = DiveRules.winners(S.ps); S.phase = "over"; return; }
-        S.round++; S.q = draw(); return open("rise");
-      }
-      return false;
-    },
-    lobby() { S = {...fresh(S), ps: S.ps}; },
-    startOver() { S = {...fresh(S), ps: S.ps.map(p => ({...p, air: 3, out: false, score: 0, streak: 0, depth: 0}))}; }
-  };
-  const blank = () => ({id: uid().slice(0, 5), name: "", air: 3, out: false, score: 0, streak: 0, depth: 0});
-  /* one answer at a time arrives from the pass-around phone */
-  let seenK = null;
-  function accept(m) {
-    if (S.own) return;
-    if (m?.seen) { if (curView === "host" && isOpen() && !S.hold && m.k === S.k && seenK !== S.k) { seenK = S.k; act("seen"); } return; }
-    if (curView !== "host" || !m || !isOpen() || S.hold || m.k !== S.k || m.id !== whoId() || (S.phase === "tank" ? !Number.isInteger(m.c) || m.c < 0 || m.c >= DiveRules.tanks(S.risk) : !typed(m.text))) return;
-    act("answer", S.phase === "tank" ? m.c : typed(m.text), [10, 20, 30].includes(m.kick) ? m.kick : 10);
+  function open() { const f = R.fuse(S.round - 1, S.set.speed, Math.random()); S.passUntil = S.own ? 0 : now() + PASS; S.endsAt = (S.passUntil || now()) + f; S.at = now(); S.phase = "play"; S.k = uid(); commit(); }
+  function passTo(id) { Object.assign(S, R.hand(now(), S.endsAt - now(), S.own), {holder: id, aim: false, tries: 0, no: null, k: uid()}); commit(); }
+  function accept(i, text, deep) {
+    const id = S.holder; if (i >= 0) S.used.push(i); P(id).said++; S.log.push({text, id, deep}); S.last = {id, text, ok: true, deep, at: now()}; S.no = null;
+    if (deep && alive().length > 2) { S.aim = true; S.tries++; return commit(); } passTo(R.next(S.ps, id));
   }
-  /* or from everyone's own phone */
+  function say(raw) {
+    const text = String(raw || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40), cat = BANK[S.ci]; if (!cat || S.aim) return;
+    const f = R.find(text, cat, S.used), again = S.log.some(l => R.norm(l.text) === R.norm(text));
+    if (f.no || again) { S.no = {text, why: again ? "used" : f.no}; S.tries++; S.last = {id: S.holder, text, ok: false, at: now()}; return commit(); }
+    accept(f.i, nice(cat.a[f.i].split("=")[0]), f.deep);
+  }
+  function blow() {
+    const id = S.holder, p = P(id); p.air = Math.max(0, p.air - 1); S.gone = id; S.saved = R.backIn(S.calls, id, S.ps); for (const x of S.saved) Object.assign(P(x), {air: 1, back: true});
+    const cat = BANK[S.ci]; S.missed = (cat?.a || []).map((a, i) => [a, i]).filter(([, i]) => i < cat.c && !S.used.includes(i)).slice(0, 4).map(([a]) => ({text: nice(a.split("=")[0])}));
+    Object.assign(S, {phase: "blown", at: now() + 5200, endsAt: 0, passUntil: 0, aim: false, k: uid()}); commit();
+  }
+  function onward() { S.hold = false; const w = R.over(S.ps); if (w) { S.phase = "over"; S.win = w; S.at = 0; return commit(); } tank(P(S.gone)?.air > 0 ? S.gone : R.next(S.ps, S.gone)); }
+  const pause = () => { if (!live() || S.hold) return; S.rest = Math.max(1500, (S.phase === "play" ? S.endsAt - Math.max(now(), S.passUntil) : S.at - now())); S.hold = true; commit(); };
+  const resume = () => { if (!live() || !S.hold) return; S.hold = false; if (S.phase === "play") { S.passUntil = S.own ? 0 : now() + PASS; S.endsAt = (S.passUntil || now()) + Math.max(S.rest, R.FLOOR); S.k = uid(); } else S.at = now() + S.rest; commit(); };
+  function drop(id) { // the host removes a diver, mid-game or not
+    const had = S.holder === id, to = had ? R.next(S.ps, id) : null; S.ps = S.ps.filter(p => p.id !== id); S.tries++; if (S.gone === id) S.gone = S.ps[0]?.id || null;
+    if (live()) { const w = S.ps.length < 2 || R.over(S.ps); if (w) { if (!S.ps.length) S = fresh(S); else { S.phase = "over"; S.win = R.over(S.ps); } } else if (had) return S.phase === "play" ? passTo(to) : (S.holder = to, commit()); } commit();
+  }
+  /* ---------- answers from phones ---------- */
+  const heard = new Set();
   function input(id, m) {
-    if (curView !== "host" || !S.own || !isOpen() || S.hold || m.k !== S.k || !need().some(p => p.id === id) || answered(id) || (S.phase === "tank" ? !Number.isInteger(m.c) || m.c < 0 || m.c >= DiveRules.tanks(S.risk) : !typed(m.text))) return;
-    act("answer2", id, S.phase === "tank" ? m.c : typed(m.text), [10, 20, 30].includes(m.kick) ? m.kick : 10);
+    if (curView !== "host" || S.hold || !P(id)) return;
+    if (m.k === `call${S.round}.${S.ps.length}`) { const t = S.ps[m.pick]; if (canCall(id) && Number.isInteger(m.pick) && t?.air > 0) { S.calls[id] = t.id; commit(); } return; }
+    if (S.phase !== "play" || S.holder !== id || passing()) return;
+    // a quick second answer can leave the phone before it hears the first was turned down: same turn is enough, each one counted once
+    if (m.text && Number.isFinite(m.n)) { if (String(m.k).split(".")[0] !== S.k || heard.has(id + m.n)) return; heard.add(id + m.n); } else if (m.k !== `${S.k}.${S.tries}`) return;
+    if (S.aim) { const t = S.ps[m.to]; if (Number.isInteger(m.to) && t?.air > 0 && t.id !== id) passTo(t.id); } else if (m.text) say(m.text);
   }
+  const calling = () => S.phase === "ready" || (S.phase === "play" && now() < S.at + 6000), canCall = id => P(id)?.air <= 0 && !P(id).back && calling() && !S.calls[id];
   function card(id) {
-    const p = P(id), w = (h, p) => ({t: "wait", h, p});
+    const p = P(id), me = S.ps.filter(x => x.name.trim()).indexOf(p), w = (h, t) => ({t: "wait", h, p: t, diver: me, mood: S.phase !== "lobby" && p.air <= 0 ? "out" : "calm"});
     if (S.phase === "lobby") return w("You're in", "Low Air starts soon. Keep this page open.");
-    if (S.phase === "over") return w(S.win.includes(id) ? "You won" : "Game over", "Look at the TV.");
-    if (["asked", "risen"].includes(S.phase) && S.ans[id] != null) return {...w(ok(id) ? "Right" : "Not this time", "Look at the TV."), mine: S.ans[id]}; // their answer, after autocorrect
-    if (!isOpen()) return w("Look at the TV", "The next question appears here.");
-    if (S.hold) return w("Paused", "The host has paused the game.");
-    if (!need().some(x => x.id === id)) return w("You're drifting", "Get two right in a row to come back.");
-    const base = {k: S.k, done: answered(id), left: left()};
-    return S.phase === "tank" ? {...base, t: "tank", n: DiveRules.tanks(S.risk), risk: S.risk.includes(id)} : {...base, t: "ask", q: S.q.q, kick: S.phase === "rise", depth: p.depth, mine: S.ans[id] ?? null};
+    if (S.phase === "over") return w(S.win === id ? "Last one breathing" : `${nm(S.win)} wins`, `You named ${p.said}.`);
+    if (S.hold && p.air <= 0) return w("Paused", "The host has paused the game.");
+    if (p.air <= 0) { if (S.calls[id]) return w(`You called ${nm(S.calls[id])}`, "If they run out next, you swim back in."); if (canCall(id)) return {t: "choose", k: `call${S.round}.${S.ps.length}`, h: "Who runs out next? Get it right and you're back in", opts: S.ps.map((x, i) => [String(i), x.name]).filter((_, i) => S.ps[i].air > 0)}; return w("Out of air", p.back ? "That was your one way back. Cheer someone on." : "You can call who's next when the next tank starts."); }
+    return pad(id);
   }
-  const addSeat = name => { while (S.ps.length < 8) S.ps.push(blank()); let p = S.ps.find(x => !x.name.trim() && document.activeElement?.id !== "dn-" + x.id); if (!p) { if (S.ps.length >= MAX_DIVERS) return null; S.ps.push(p = blank()); } p.name = name; S.rev++; commit(); render(); return p.id; };
-  async function sendAnswer(m) {
-    lsSet("party-pass", m); try { bc?.postMessage({pass: m}); } catch {}
-    if (!db) return true;
-    try { await db.doc("pass/sub").set(m); return true; } catch (e) { console.warn(e); return false; }
-  }
-  addEventListener("storage", e => { if (e.key === "party-pass") accept(lsGet("party-pass")); });
-  /* the pass-around phone: 3 seconds to hand it over, then that diver answers */
-  let ph = {k: null, at: 0, kick: null, sent: false};
-  const phIn = () => Math.ceil((ph.at + PASS - now()) / 1000), phLeft = () => Math.max(0, ph.at + PASS + S.sec * 1000 - now());
+  const pad = id => ({t: "air", me: S.ps.findIndex(x => x.id === id), k: `${S.k}.${S.tries}`, q: S.cat.title, st: S.hold ? "paused" : S.phase === "blown" ? "boom" : S.phase === "ready" ? "ready" : S.holder === id ? "hold" : "wait", mine: (S.phase === "blown" ? S.gone : S.holder) === id, who: nm(S.phase === "blown" ? S.gone : S.holder), air: P(id)?.air, max: S.set.air, no: S.holder === id ? S.no : null, aim: S.aim && S.holder === id && S.phase === "play" ? S.ps.map((x, i) => [i, x.name]).filter(([i]) => S.ps[i].air > 0 && S.ps[i].id !== id) : null, log: S.log.slice(-5).map(l => l.text)});
+  /* the shared phone: everyone's answers go through one pad, handed along with the tank */
+  let shown = null;
+  async function relay(m) { m = {...m, id: S.holder, at: now()}; lsSet("party-pass", m); try { bc?.postMessage({pass: m}); } catch {} if (db) try { await db.doc("pass/sub").set(m); } catch (e) { toast("That didn't send. Try again."); } }
+  function fromShared(m) { if (curView !== "host" || S.own || !m) return; if (m.seen) { if (S.phase === "play" && m.k === S.k && S.seen !== S.k && !S.hold) { const late = now() - (S.passUntil - PASS); S.seen = S.k; S.passUntil += late; S.endsAt += late; commit(); } return; } input(m.id, m); }
   function phone() {
-    if (ph.k !== S.k) { ph = {k: S.k, at: now(), kick: null, sent: false}; if (isOpen() && !S.hold && curView === "booth") sendAnswer({k: S.k, seen: 1}); }
-    const w = who(); let b;
-    if (!isOpen() || !w) b = `<div class="panel"><h2>${S.phase === "lobby" ? "Ready" : S.phase === "over" ? "Game over" : "Look at the TV"}</h2><p class="note">Keep this page open. The next turn appears here.</p></div>`;
-    else if (S.hold) b = `<div class="panel"><h2>Paused</h2><p class="note">The host has paused the game.</p></div>`;
-    else if (ph.sent) b = `<div class="panel"><h2>Locked in</h2><p class="note">Get ready to pass the phone.</p></div>`;
-    else if (phIn() > 0) b = `<div class="panel passing"><p class="note">Pass the phone to</p><h2>${esc(w.name)}</h2><b class="passn">${phIn()}</b></div>`;
-    else {
-      const risk = S.risk.includes(w.id), opts = `<form class="typeans" id="ansform"><input class="fld ansin" id="ansin" maxlength="40" autocomplete="off" autocorrect="off" enterkeyhint="done" aria-label="Your answer" placeholder="Type your answer"><button class="big-cta">Lock in</button></form>`;
-      b = `<div class="phme"><b>${esc(w.name)}</b><span class="num" id="subtime">${mmss(phLeft())}</span></div>`;
-      if (S.phase === "tank") b += `<div class="panel"><h2>${risk ? "Grab a tank" : "Puncture a tank"}</h2><p class="note">${risk ? "You're safe if nobody else grabs yours and it isn't punctured." : "You got it right. Pick one to puncture. Keep it secret."}</p><div class="tankpick">${Array.from({length: DiveRules.tanks(S.risk)}, (_, i) => `<button class="vbtn" data-ph="ans" data-id="${i}">${i + 1}</button>`).join("")}</div></div>`;
-      else if (S.phase === "rise" && ph.kick == null) b += `<div class="panel"><h2>How hard do you kick?</h2><p class="note">You're ${w.depth} metres down. Right: you rise that far. Wrong: you sink half of it.</p><div class="vlist">${[10, 20, 30].map(n => `<button class="vbtn" data-ph="kick" data-id="${n}">${n} metres</button>`).join("")}</div></div>`;
-      else b += `<div class="phq">${esc(S.q.q)}</div>${opts}`;
-    }
-    const was = $("#ansin")?.value, had = document.activeElement?.id === "ansin"; // keep what they've typed if the screen redraws
-    app.innerHTML = `<div class="booth"><div class="bhead"><b>Low Air</b></div>${b}</div>`;
-    const inp = $("#ansin"); if (inp) { if (was) inp.value = was; if (had || !was) inp.focus(); }
+    const h = S.holder, name = nm(h); if (S.phase === "play" && shown !== S.k) { shown = S.k; relay({k: S.k, seen: 1}); }
+    const card2 = (a, b, n) => { app.innerHTML = `<div class="booth"><div class="bhead"><b>Low Air</b></div><div class="panel passing">${b ? `<p class="note">${b}</p>` : ""}<h2>${esc(a)}</h2>${n ? `<b class="passn">${n}</b>` : ""}</div></div>`; };
+    if (S.phase === "lobby") return card2("Ready", "Keep this page open"); if (S.phase === "over") return card2(`${nm(S.win)} wins`, "Last one breathing"); if (S.hold) return card2("Paused", "The host has paused the game");
+    if (S.phase === "ready") return card2(name, "Give the phone to"); if (S.phase === "blown") return card2(`${nm(S.gone)} ran out`, "Hold on for the next tank"); if (passing()) return card2(name, "Pass the phone to", Math.ceil((S.passUntil - now()) / 1000));
+    AirPad.draw(app, pad(h), name, v => relay({...v, k: `${S.k}.${S.tries}`}));
   }
-  /* host */
-  const turnText = () => S.own && !S.hold ? `Everyone answers on their own phone. ${got()} of ${need().length} in. It moves on when everyone has answered.` : S.hold ? "Paused. Click <b>Carry on</b> when you're ready." : `Pass the phone to <b>${esc(who()?.name)}</b>. It moves on by itself after each answer.`;
+  /* ---------- host screen ---------- */
   function guide() {
-    const t = {lobby: S.own ? "Players join by scanning the code on the TV, or you can type names. Then click <b>Start the dive</b>." : "Type each player's name. Open this link on your phone, tap <b>Pass-around phone</b> and lock it to that page, then click <b>Start the dive</b>.", ask: turnText(), asked: S.risk.length ? "Click the big button. Everyone who missed it has to grab a tank." : "Nobody missed it. Click the big button.", tank: turnText(), tanked: "Read out who lost air, then click the big button.", riseIntro: "Last part: five questions to reach the surface. Click the big button.", rise: turnText(), risen: "See who moved, then click the big button.", over: "That's the game. Play again, or click <b>All games</b>."}[S.phase];
+    const n = esc(nm(S.holder)), t = S.phase === "lobby" ? (S.own ? "Players join by scanning the code on the TV, or type names yourself. Then click <b>Start the dive</b>." : "Type each player's name. Open this link on your phone, tap <b>Pass-around phone</b> and lock it to that page, then click <b>Start the dive</b>.")
+      : S.phase === "over" ? "That's the game. Go again, or click <b>All games</b>." : S.hold ? "Paused. Click <b>Carry on</b> when everyone's ready." : S.phase === "ready" ? `Read out the category: <b>${esc(S.cat.title)}</b>. ${n} starts.` : S.phase === "blown" ? `${esc(nm(S.gone))} ran out of air. The next tank starts by itself.` : S.aim ? `Deep cut. ${n} picks who gets the tank.` : `<b>${n}</b> has the tank. It runs by itself, so you can play too.`;
     return `<div class="nowbar" role="status"><span>Do this now</span><p>${t}</p>${S.phase === "lobby" ? How.button("sub") : ""}</div>`;
   }
-  const bar = () => `<div class="hbar"><div class="rd">Low Air<small>${S.phase === "lobby" ? "Setup" : /^ris/.test(S.phase) ? `To the surface${S.round ? `, ${S.round} of ${RISE_Q}` : ""}` : S.phase === "over" ? "Game over" : `Question ${S.round} of ${S.rounds}`}</small></div>${isOpen() ? `<div class="clock run"><span class="ledwin"><b class="led" id="subtime">${mmss(left())}</b></span><span class="st">${S.hold ? "Paused" : S.own ? "Answered" : passing() ? "Passing" : esc(who()?.name || "")}<br>${S.own ? got() : S.turn + 1} of ${S.own ? need().length : S.order.length}</span></div>` : ""}<span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn" data-s="undo" ${undo.length ? "" : "disabled"}>Undo</button>${S.phase !== "lobby" ? `<button class="tbtn danger" data-s="lobby">Setup</button>` : ""}<button class="tbtn danger" data-s="startOver" title="Clears scores and goes back to setup. Names stay.">Start over</button></div>`;
-  const tapFor = () => { const l = S.own && isOpen() ? need().filter(p => !answered(p.id) && !Phones.has("sub", p.id)) : []; return l.length ? `<div class="tapfor"><p class="note">No phone connected. Ask them out loud and tap for them${S.phase === "rise" ? " (counts as a 10 metre kick)" : ""}:</p>${l.map(p => `<div><span>${esc(p.name)}</span><span>${(S.phase === "tank" ? Array.from({length: DiveRules.tanks(S.risk)}, (_, i) => [i, i + 1, "Tank " + (i + 1)]) : [["right", "Right", "Right answer"], ["wrong", "Wrong", "Wrong answer"]]).map(([v, t, l]) => `<button class="pick" data-s="tap" data-id="${esc(p.id)}" data-c="${v}" aria-label="${l} for ${esc(p.name)}">${t}</button>`).join("")}</span></div>`).join("")}</div>` : ""; };
-  const review = () => `<div class="review"><p class="note">What everyone typed. Tap one to switch it between right and wrong.</p>${S.ps.filter(p => p.name.trim() && (S.ans[p.id] != null || S.pre?.some(x => x.id === p.id && !x.out))).map(p => { const r = ok(p.id); return `<button class="pick ${r ? "yes" : "no"}" data-s="mark" data-id="${esc(p.id)}" aria-pressed="${r}"><b>${esc(p.name)}</b> ${esc(S.ans[p.id] || "no answer")}${S.raw?.[p.id] ? ` <small>typed "${esc(S.raw[p.id])}"</small>` : ""} <span>${r ? "Right" : "Wrong"}</span></button>`; }).join("")}</div>`;
-  const table = () => `<table class="ptable"><thead><tr><th>Diver</th><th class="n">${/^ris|over/.test(S.phase) ? "Depth" : "Air"}</th><th class="n">Score</th><th></th></tr></thead><tbody>${S.ps.map(p => `<tr><td>${esc(p.name)}${isOpen() && (S.phase === "tank" ? S.picks : S.ans)[p.id] != null ? ` <span class="badge s">In</span>` : ""}</td><td class="n">${/^ris|over/.test(S.phase) ? p.depth + " m" : p.out ? "Drifting" : p.air}</td><td class="n">${p.score}</td><td class="n"><button class="pick" data-s="remove" data-id="${esc(p.id)}">Remove</button></td></tr>`).join("")}</tbody></table>`;
+  const bar = () => `<div class="hbar"><div class="rd">Low Air<small>${S.phase === "lobby" ? "Setup" : S.phase === "over" ? "Game over" : `Tank ${S.round}`}</small></div><span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn danger" data-s="startOver" title="Clears the game and goes back to setup. Names stay.">Start over</button></div>`;
+  const typeFor = () => S.phase === "play" && S.own && !S.hold && !window.Phones?.has("sub", S.holder) ? (S.aim ? `<p class="note">${esc(nm(S.holder))} has no phone. Ask who gets the tank.</p><div class="choice">${S.ps.map((p, i) => p.air > 0 && p.id !== S.holder ? `<button data-s="to" data-id="${i}">${esc(p.name)}</button>` : "").join("")}</div>` : `<form class="typeans" id="airhost"><label class="note" for="airhostin">${esc(nm(S.holder))} has no phone. Type what they say.</label><input class="fld" id="airhostin" maxlength="40" autocomplete="off"><button class="ghost-cta">Send it</button></form>`) : "";
   function host() {
-    const names = ids => ids.map(id => esc(P(id)?.name || "")).join(", ") || "nobody"; let m;
-    const ctl = `<div class="choice subctl"><button data-s="${S.hold ? "resume" : "pause"}">${S.hold ? "Carry on" : "Pause"}</button>${S.own ? "" : `<button data-s="skip">Skip ${esc(who()?.name || "")}</button>`}<button data-s="close">Show the result now</button></div>${tapFor()}`;
+    let m, side; const names = ids => ids.map(i => esc(nm(i))).join(", ");
     if (S.phase === "lobby") {
-      while (S.ps.length < 8) S.ps.push(blank()); // blank rows are skipped at the start
-      const n = S.ps.filter(p => p.name.trim()).length;
-      m = `<h3>Divers <small id="subn">${n} ready</small></h3>${S.ps.map((p, i) => `<div class="prow subrow"><span class="idx">${i + 1}</span><input class="fld" id="dn-${esc(p.id)}" data-diver="${esc(p.id)}" value="${esc(p.name)}" maxlength="14" placeholder="Player name" aria-label="Player ${i + 1}" autocomplete="off"></div>`).join("")}<p class="note">Rows left blank are skipped.</p><button class="ghost-cta" data-s="addRows" ${S.ps.length >= MAX_DIVERS ? "disabled" : ""}>Add 5 more rows</button><button class="big-cta" data-s="start" ${n > 1 && loaded ? "" : "disabled"}>${n > 1 ? "Start the dive" : "Add at least 2 players"}</button>`;
+      while (S.ps.length < 6) S.ps.push(blank()); const n = S.ps.filter(p => p.name.trim()).length;
+      m = `<h3>Divers <small id="subn">${n} ready</small></h3>${S.ps.map((p, i) => `<div class="prow subrow"><span class="idx">${i + 1}</span><input class="fld" id="dn-${esc(p.id)}" data-diver="${esc(p.id)}" value="${esc(p.name)}" maxlength="14" placeholder="Player name" aria-label="Player ${i + 1}" autocomplete="off"></div>`).join("")}<button class="ghost-cta" data-s="addRow" ${S.ps.length >= MAX_DIVERS ? "disabled" : ""}>Add a row</button><button class="big-cta" data-s="start" ${n > 1 && BANK.length ? "" : "disabled"}>${n > 1 ? "Start the dive" : "Add at least 2 players"}</button>`;
+      side = `<h3>Settings</h3><div class="setg"><label>Breaths each<select class="fld" data-airset="air">${[1, 2, 3, 4, 5].map(x => `<option ${S.set.air === x ? "selected" : ""}>${x}</option>`).join("")}</select></label><label>Speed<select class="fld" data-airset="speed">${LEVELS.map(([l, v]) => `<option value="${v}" ${S.set.speed === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div><p class="note">Best with 3 to 8 people. ${BANK.length} categories, ${BANK.filter(k => !S.past.includes(k.q)).length} you haven't played. None comes round again until you've seen them all.</p>`;
+    } else {
+      const no = S.no && S.phase === "play";
+      m = S.phase === "over" ? `<h3>${esc(nm(S.win))} wins</h3><button class="big-cta" data-s="start">Dive again, same divers</button><button class="ghost-cta" data-s="lobby">Change players</button>`
+        : `<div class="qcard"><p class="q">${esc(S.cat.title)}</p><p class="a"><span>${S.phase === "blown" ? "Ran out of air" : "Has the tank"}</span><b>${esc(nm(S.phase === "blown" ? S.gone : S.holder))}</b></p></div>${S.phase === "blown" && S.saved.length ? `<p class="note">${names(S.saved)} called it and swam back in.</p>` : ""}${typeFor()}
+        ${no ? `<div class="airno"><p>"${esc(S.no.text)}" ${S.no.why === "used" ? "has been said already" : "isn't on the list"}.</p>${S.no.why === "list" ? `<button class="pick" data-s="allow">Allow it</button>` : ""}</div>` : ""}
+        <div class="choice subctl"><button data-s="${S.hold ? "resume" : "pause"}">${S.hold ? "Carry on" : "Pause"}</button><button data-s="skip">New category</button></div><p class="note airlog">${S.log.length ? "Said so far: " + S.log.map(l => esc(l.text)).join(", ") : "Nothing said yet"}</p>`;
+      side = `<h3>Divers</h3><table class="ptable"><thead><tr><th>Diver</th><th>Breaths</th><th class="n">Named</th><th></th></tr></thead><tbody>${S.ps.map(p => `<tr class="${S.holder === p.id && live() ? "cur" : ""}"><td>${esc(p.name)}</td><td><span class="airadj"><button class="icobtn" data-s="less" data-id="${esc(p.id)}" aria-label="Take a breath from ${esc(p.name)}">−</button><b class="num">${p.air}</b><button class="icobtn" data-s="more" data-id="${esc(p.id)}" aria-label="Give ${esc(p.name)} a breath">+</button></span></td><td class="n">${p.said}</td><td class="n"><button class="pick" data-s="remove" data-id="${esc(p.id)}">Remove</button></td></tr>`).join("")}</tbody></table>`;
     }
-    else if (S.phase === "ask" || S.phase === "rise") m = `<div class="qcard"><p class="q">${esc(S.q.q)}</p><p class="a"><span>Answer</span><b>${esc(correct())}</b></p></div>${ctl}`;
-    else if (S.phase === "tank") m = `<h3>Grabbing tanks</h3><p class="note">In danger: <b>${names(S.risk)}</b></p>${ctl}`;
-    else if (S.phase === "over") m = `<h3>${names(S.win)} ${S.win.length > 1 ? "win" : "wins"}</h3><button class="big-cta" data-s="start">Play again, same divers</button><button class="ghost-cta" data-s="lobby">Back to setup</button>`;
-    else m = `<h3>${S.phase === "asked" ? esc(correct()) : S.phase === "tanked" ? `Tank ${S.res.burst + 1} was punctured` : S.phase === "risen" ? esc(correct()) : "To the surface"}</h3><p class="note">${S.phase === "asked" ? `Right: ${names(S.res.right)}. ${S.risk.length ? `In danger: ${names(S.risk)}.` : ""}` : S.phase === "tanked" ? `Lost air: ${names(S.res.hit)}.` : ""}</p>${["asked", "risen"].includes(S.phase) ? review() : ""}<button class="big-cta" data-s="next">${S.phase === "asked" && S.risk.length ? "Grab the tanks" : S.phase === "riseIntro" ? "Start the climb" : S.phase === "risen" && (S.round >= RISE_Q || S.ps.some(p => p.depth <= 0)) ? "See who won" : S.phase !== "risen" && S.round >= S.rounds ? "On to the climb" : "Next question"}</button>`;
-    const set = S.phase === "lobby" ? `<details class="adv"><summary>Game settings <small>already set up</small></summary><div class="setg"><label>Questions<select class="fld" data-set="rounds">${SUB_ROUNDS.map(n => `<option ${S.rounds === n ? "selected" : ""}>${n}</option>`).join("")}</select></label><label>Seconds for each person to answer<select class="fld" data-set="sec">${[15, 20, 30, 45].map(n => `<option ${S.sec === n ? "selected" : ""}>${n}</option>`).join("")}</select></label></div><p class="note">${loaded ? pool().filter(r => !used.has(hash(normKey(r[0])))).length : "Loading"} unused questions.</p><button class="ghost-cta" data-s="gen" ${genBusy ? "disabled" : ""}>${genBusy ? "Claude is writing questions" : "Get 25 new questions from Claude"}</button></details><h3>How it works</h3><p class="note">Everyone answers the same question ${S.own ? "at the same time on their own phone." : "in turn on one phone, with 3 seconds to pass it between people."} Miss one and you must grab an air tank: you're safe only if nobody else grabbed it and it wasn't punctured by the players who got it right. Lose all three breaths and you drift, but two right answers in a row bring you back. After the last question, everyone swims for the surface.</p>` : `<h3>Divers</h3>${table()}`;
-    app.innerHTML = `<div class="host">${bar()}${guide()}<div class="hgrid"><div class="panel">${m}</div><div class="panel">${set}</div></div></div>`;
+    app.innerHTML = `<div class="host">${bar()}${guide()}<div class="hgrid"><div class="panel">${m}</div><div class="panel">${side}</div></div></div>`;
   }
-  /* TV */
-  const tanksHTML = n => Array.from({length: 3}, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("");
-  const divers = hit => `<div class="divers">${S.ps.filter(p => p.name.trim()).map(p => `<div class="diver ${p.out ? "out" : ""} ${hit?.includes(p.id) ? "hit" : ""} ${!S.own && isOpen() && p.id === whoId() ? "turn" : isOpen() && (S.phase === "tank" ? S.picks : S.ans)[p.id] != null ? "in" : ""}"><b>${esc(p.name)}</b><span class="airs">${tanksHTML(p.air)}</span></div>`).join("")}</div>`;
-  const water = () => `<div class="water"><div class="surf">Surface</div>${[...S.ps].sort((a, b) => a.depth - b.depth).map((p, i) => `<div class="swim" style="--d:${Math.min(1, p.depth / 120)};--x:${(i + .5) / S.ps.length}"><b>${esc(p.name)}</b><span>${p.depth} m${S.res?.moves?.[p.id] != null ? ` <em class="${S.res.moves[p.id] > 0 ? "up" : "dn"}">${S.res.moves[p.id] > 0 ? "+" : "−"}${Math.abs(S.res.moves[p.id])}</em>` : ""}</span></div>`).join("")}</div>`;
+  /* ---------- the TV: one underwater scene that is patched, so the tank really moves ---------- */
+  const spot = (i, n) => { const rows = n > 6 ? 2 : 1, per = Math.ceil(n / rows), r = Math.floor(i / per), c = i % per, inRow = r === rows - 1 ? n - per * r : per, x = (c + .5) / inRow; return {x: 5 + x * 90, y: rows === 1 ? 64 - Math.sin(x * Math.PI) * 5 : 45 + r * 29 - Math.sin(x * Math.PI) * 3, w: Math.min(rows === 1 ? (n < 5 ? 25 : 20) : 10.5, 92 / per), nw: Math.min(20, 84 / per)}; };
+  const SEA = `<svg class="seabg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 60q100-34 200 0t200 0 200 0 200 0 200 0 200 0 200 0 200 0V0H0z" fill="#EAE8E3"/><path d="M0 60q100-34 200 0t200 0 200 0 200 0 200 0 200 0 200 0 200 0" fill="none" stroke="#131313" stroke-width="5"/><path d="M0 760q220-110 470-40t520 0 610-20v200H0z" fill="#131313" opacity=".1"/><path d="M0 830q300-80 640-24t960-26v120H0z" fill="#D9BE86"/><path d="M0 830q300-80 640-24t960-26" fill="none" stroke="#131313" stroke-width="5"/><g fill="none" stroke="#131313" stroke-width="16" stroke-linecap="round"><path d="M90 850q-34-60 0-110t0-110M140 850q30-46 0-90t4-76M1490 830q-34-66 0-120t0-120M1440 840q30-46 0-90"/></g><g fill="none" stroke="#3E8E62" stroke-width="8" stroke-linecap="round"><path d="M90 850q-34-60 0-110t0-110M140 850q30-46 0-90t4-76M1490 830q-34-66 0-120t0-120M1440 840q30-46 0-90"/></g><path d="M1180 850a46 34 0 0 1 92 0z" fill="#B9B6AE" stroke="#131313" stroke-width="5"/><path d="M330 846a30 22 0 0 1 60 0z" fill="#B9B6AE" stroke="#131313" stroke-width="5"/></svg>`;
+  const TANK = `<svg viewBox="0 0 80 130" aria-hidden="true"><g stroke="#131313" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M32 20V8h16v12M24 8h32" fill="#C9C6BE"/><path d="M12 48q0-28 28-28t28 28v64q0 12-12 12H24q-12 0-12-12z" fill="#EFCB57"/><path d="M12 78h56" stroke-width="16"/><path d="M12 78h56" stroke="#F6F5F2" stroke-width="9"/><path d="M50 36l-8 12 9 6-7 11" fill="none"/></g></svg>`;
+  function scene() { // rebuilt only when the divers or the screen change
+    const list = S.ps.filter(p => p.name.trim()), n = list.length, big = {lobby: `<h2 class="airtitle">Low Air</h2><p>${S.own ? "Name something in the category before the tank runs out" : "One phone, one leaking tank. Get rid of it before it runs out"}</p>`, over: `<h2 class="airtitle">${esc(nm(S.win))}</h2><p>Last one breathing, with ${P(S.win)?.said || 0} named</p>`}[S.phase];
+    app.innerHTML = `<div class="scr airtv"><div class="sea">${SEA}<div class="airtop">${big || `<p class="airround"></p><h2 class="aircat"></h2><ol class="airsaid"></ol>`}</div>${list.map((p, i) => { const s = spot(i, n); return `<div class="dv" data-id="${esc(p.id)}" style="--nw:${s.nw.toFixed(1)};--x:${s.x.toFixed(1)};--y:${s.y.toFixed(1)};--w:${s.w.toFixed(1)}"><div class="dvsay" aria-live="polite"></div><div class="dvpic"></div><b>${esc(p.name)}</b><span class="dvair"></span></div>`; }).join("")}${big ? "" : `<div class="tank">${TANK}<i></i><i></i><i></i></div>`}<div class="airflash"></div></div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`;
+  }
   function tv() {
-    const names = ids => ids.map(id => esc(P(id)?.name || "")).join(", "), clock = isOpen() && !passing() && !S.hold ? `<span class="ledwin lclock" id="subclock"><b class="led" id="subtime">${mmss(left())}</b></span>` : "<span></span>";
-    const top = t => `<div class="subtop"><div class="kicker">${t}</div>${clock}<div class="kicker">${isOpen() ? S.hold ? "Paused" : S.own ? `<b class="lit-cyan">${got()} of ${need().length}</b> answered` : passing() ? `Pass the phone to <b class="lit-cyan">${esc(who()?.name || "")}</b>` : `<b class="lit-cyan">${esc(who()?.name || "")}</b> is answering` : ""}</div></div>`; let b;
-    if (S.phase === "lobby") b = `<div class="hero"><div class="huge">Low Air</div><div class="sub">${S.own ? "Answer on your phone." : "One phone, passed around."} Wrong answers cost air.</div></div>${divers()}`;
-    else if (S.phase === "ask") b = top(`Question ${S.round} of ${S.rounds}`) + `<div class="subq">${esc(S.q.q)}</div>${divers()}`;
-    else if (S.phase === "asked") b = top(`Question ${S.round} of ${S.rounds}`) + `<div class="subq">${esc(S.q.q)}</div><div class="subans"><span>Answer</span><b>${esc(correct())}</b></div>${divers(S.risk)}`;
-    else if (S.phase === "tank" || S.phase === "tanked") { const n = DiveRules.tanks(S.risk), done = S.phase === "tanked"; b = top(done ? "The tanks" : "Grab a tank that nobody else grabs") + `<div class="tankrow">${Array.from({length: n}, (_, i) => `<div class="bigtank ${done && S.res.burst === i ? "burst" : ""}"><div class="cyl"><i></i></div><b>${i + 1}</b><span>${done ? names(S.risk.filter(id => S.picks[id] === i)) : ""}</span></div>`).join("")}</div><div class="sub center">${done ? (S.res.hit.length ? `Lost air: <b class="lit-red">${names(S.res.hit)}</b>` : "Everyone kept their air") : `In danger: <b>${names(S.risk)}</b>`}</div>${divers(done ? S.res.hit : S.risk)}`; }
-    else if (S.phase === "rise") b = top(`To the surface, ${S.round} of ${RISE_Q}`) + `<div class="subq">${esc(S.q.q)}</div>${divers()}`;
-    else if (S.phase === "riseIntro") b = top("Swim for the surface") + water();
-    else if (S.phase === "risen") b = top(`Answer: ${esc(correct())}`) + water();
-    else b = `<div class="hero"><div class="kicker">First to the surface</div><div class="huge lit-gold">${names(S.win)}</div></div>${water()}`;
-    const ch = S.phase !== lastPhase; lastPhase = S.phase;
-    app.innerHTML = `<div class="scr"><div class="substage ${ch ? "enter" : ""}">${b}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`;
-    if (ch) { if (S.phase === "over") FX.confetti(); else FX.stopConfetti(); if (AU.on) ({ask: SFX.sting, rise: SFX.sting, asked: SFX.ding, tank: SFX.riser, tanked: () => S.res.hit.length ? SFX.wrong() : SFX.correct(6), riseIntro: SFX.riser, risen: SFX.whoosh, over: SFX.fanfare}[S.phase] || (() => {}))(); }
+    const key = [S.phase === "lobby" || S.phase === "over" ? S.phase + S.win : "dive", AU.on, ...S.ps.filter(p => p.name.trim()).map(p => p.id + p.name)].join();
+    if (key !== sceneKey || !app.querySelector(".airtv")) { sceneKey = key; scene(); if (S.phase === "over") { FX.confetti(); if (AU.on) SFX.fanfare(); } else FX.stopConfetti(); }
+    const sea = app.querySelector(".sea"); sea.style.setProperty("--deep", Math.min(45, S.round * 5) + "%");
+    S.ps.filter(p => p.name.trim()).forEach((p, i) => {
+      const e = sea.querySelector(`.dv[data-id="${CSS.escape(p.id)}"]`); if (!e) return; const mine = live() && S.holder === p.id && S.phase !== "blown", hit = S.phase === "blown" && S.gone === p.id, out = S.phase !== "lobby" && p.air <= 0 && !hit, mood = hit || out ? "out" : mine ? "panic" : "calm";
+      e.classList.toggle("on", mine); e.classList.toggle("hit", hit); e.classList.toggle("gone", out); e.classList.toggle("back", S.phase === "blown" && S.saved.includes(p.id));
+      if (e.dataset.mood !== mood) { e.dataset.mood = mood; e.querySelector(".dvpic").innerHTML = diverSVG(i, mood); } const a = lungsHTML(p.air, S.set.air); if (e.dataset.air !== String(p.air)) { e.dataset.air = p.air; e.querySelector(".dvair").innerHTML = S.phase === "lobby" ? "" : a; }
+      const L = S.last, talk = S.phase === "play" && L?.id === p.id && now() - L.at < 2200 ? L : null, say = e.querySelector(".dvsay"); say.textContent = talk ? talk.text : hit ? "Out of air" : S.phase === "blown" && S.saved.includes(p.id) ? "Back in" : ""; say.className = "dvsay" + (say.textContent ? " show" : "") + (talk && !talk.ok ? " no" : talk?.deep ? " deep" : "");
+    });
+    if (!live()) return; const h = S.ps.findIndex(p => p.id === S.holder), s = spot(h, S.ps.length), t = sea.querySelector(".tank"); if (!t) return;
+    t.style.setProperty("--tx", s.x.toFixed(1)); t.style.setProperty("--ty", (s.y + (S.ps.length > 6 ? 2 : -2)).toFixed(1)); t.style.setProperty("--off", (s.w * .5).toFixed(1)); t.classList.toggle("burst", S.phase === "blown");
+    const put = (q, v) => { const e = sea.querySelector(q); if (e && e.textContent !== v) e.textContent = v; };
+    put(".airround", S.hold ? "Paused" : S.phase === "ready" ? `Tank ${S.round}. ${nm(S.holder)} starts` : S.phase === "blown" ? (S.missed.length ? "Nobody said" : `Tank ${S.round}`) : S.aim ? `Deep cut. ${nm(S.holder)} picks who gets it` : passing() ? `Pass the phone to ${nm(S.holder)}` : `Tank ${S.round}`); put(".aircat", S.cat.title);
+    const said = S.phase === "blown" ? S.missed.map(m => `<li class="miss">${esc(m.text)}</li>`).join("") : S.log.slice(-7).map(l => `<li class="${l.deep ? "deep" : ""}">${esc(l.text)}</li>`).join(""), ol = sea.querySelector(".airsaid"); if (ol.innerHTML !== said) ol.innerHTML = said;
+    sound();
   }
-  function render() { if (curView === "host") { const el = document.activeElement, id = el?.id, at = el?.selectionStart; host(); if (id?.startsWith("dn-") && $("#" + id)) { $("#" + id).focus(); try { $("#" + id).setSelectionRange(at, at); } catch {} } } else if (curView === "booth") phone(); else if (curView === "screen") tv(); }
-  app.addEventListener("submit", e => {
-    if (e.target.id !== "ansform" || curView !== "booth") return; e.preventDefault(); const text = typed($("#ansin")?.value); if (!text) return toast("Type an answer first.");
-    if (ph.sent) return; ph.sent = true; const k = ph.k; phone();
-    sendAnswer({k, id: whoId(), text, kick: ph.kick || 0, at: now()}).then(ok => { if (!ok && ph.k === k) { ph.sent = false; toast("That didn't send. Try again."); phone(); } });
-  });
+  function sound() { const once = (k, f) => { if (seen[k]) return; seen[k] = 1; if (AU.on) f(); }; if (S.phase === "ready") once("r" + S.k, SFX.sting); if (S.phase === "blown") once("b" + S.k, () => { SFX.buzzer(); SFX.thump(); }); if (S.phase === "play" && S.last) once("l" + S.last.at, () => S.last.ok ? (S.last.deep ? SFX.bank() : SFX.whoosh()) : SFX.strike()); }
+  function render() {
+    if (curView === "host") { const f = document.activeElement, id = f?.id, v = f?.value, at = f?.selectionStart, k = S.k; host(); const e = id && document.getElementById(id); if (e && (id.startsWith("dn-") || id === "airhostin")) { if (id === "airhostin" && render.k === k) e.value = v; e.focus(); try { e.setSelectionRange(at, at); } catch {} } else if (S.phase === "play") $("#airhostin")?.focus(); render.k = k; }
+    else if (curView === "booth") phone(); else if (curView === "screen") tv();
+  }
+  /* ---------- clicks ---------- */
+  app.addEventListener("submit", e => { if (e.target.id !== "airhost") return; e.preventDefault(); const v = $("#airhostin").value; $("#airhostin").value = ""; if (curView === "host" && S.phase === "play") say(v); });
   app.addEventListener("click", e => {
-    const b = e.target.closest("button"); if (!b || b.disabled) return;
-    if (curView === "booth" && b.dataset.ph) {
-      if (b.dataset.ph === "kick") { ph.kick = +b.dataset.id; return phone(); }
-      if (ph.sent) return; ph.sent = true; const k = ph.k; phone();
-      sendAnswer({k, id: whoId(), c: +b.dataset.id, kick: ph.kick || 0, at: now()}).then(ok => { if (!ok && ph.k === k) { ph.sent = false; toast("That didn't send. Tap it again."); phone(); } }); return;
-    }
-    if (curView !== "host") return;
-    if (b.dataset.go) return Hub.go(b.dataset.go);
-    const s = b.dataset.s; if (!s) return;
-    if (s === "tap") return act("tap", b.dataset.id, /^\d+$/.test(b.dataset.c) ? +b.dataset.c : b.dataset.c, 10);
-    if (s === "undo") { const u = undo.pop(); if (!u) return; const rev = S.rev; S = JSON.parse(u); S.rev = rev + 1; if (isOpen()) startTurn(); commit(); return render(); }
-    if (s === "gen") return gen();
-    if (s === "remove" || s === "lobby" || s === "startOver") { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again"; return; } }
-    act(s, s === "remove" || s === "mark" ? b.dataset.id : false);
+    const b = e.target.closest("button"); if (!b || b.disabled || curView !== "host") return; if (b.dataset.go) return Hub.go(b.dataset.go);
+    const a = b.dataset.s, id = b.dataset.id; if (!a) return;
+    if (["remove", "startOver"].includes(a) && !b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again"; return; }
+    if (a === "start") return start(); if (a === "pause") return pause(); if (a === "resume") return resume(); if (a === "remove") return drop(id);
+    if (a === "startOver" || a === "lobby") { S = {...fresh(S), ps: S.ps.map(p => ({...p, air: 3, back: false, said: 0}))}; return commit(); }
+    if (a === "addRow") { S.ps.push(blank()); return commit(); }
+    if (a === "skip" && S.phase === "blown") return onward();
+    if (a === "skip" && live()) { S.round--; return tank(P(S.holder)?.air > 0 ? S.holder : R.next(S.ps, S.holder)); }
+    if (a === "allow" && S.no) return accept(-1, nice(S.no.text), false);
+    if (a === "to") { const t = S.ps[+id]; if (S.aim && t?.air > 0) passTo(t.id); return; }
+    if (a === "more" || a === "less") { const p = P(id); if (!p) return; p.air = Math.max(0, Math.min(5, p.air + (a === "more" ? 1 : -1))); if (a === "less" && live() && R.over(S.ps)) return onward(); if (S.holder === id && !p.air) { if (S.phase === "play") return passTo(R.next(S.ps, id)); if (S.phase === "ready") S.holder = R.next(S.ps, id); } return commit(); }
   });
   let typeT;
-  app.addEventListener("input", e => { const p = e.target.dataset.diver && P(e.target.dataset.diver); if (!p || curView !== "host") return; p.name = e.target.value.slice(0, 14); const n = S.ps.filter(x => x.name.trim()).length, b = $('#app-sub [data-s=start]'); $("#subn").textContent = n + " ready"; b.disabled = n < 2 || !loaded; b.textContent = n > 1 ? "Start the dive" : "Add at least 2 players"; clearTimeout(typeT); typeT = setTimeout(() => { S.rev++; commit(); }, 400); });
+  app.addEventListener("input", e => { const p = e.target.dataset.diver && P(e.target.dataset.diver); if (!p || curView !== "host") return; p.name = e.target.value.slice(0, 14); const n = S.ps.filter(x => x.name.trim()).length, b = $('#app-sub [data-s=start]'); $("#subn").textContent = n + " ready"; b.disabled = n < 2 || !BANK.length; b.textContent = n > 1 ? "Start the dive" : "Add at least 2 players"; clearTimeout(typeT); typeT = setTimeout(commit, 400); });
   app.addEventListener("keydown", e => { if (e.key !== "Enter" || !e.target.dataset?.diver) return; const all = [...document.querySelectorAll("[data-diver]")]; (all[all.indexOf(e.target) + 1] || e.target).focus(); });
-  app.addEventListener("change", e => { if (e.target.dataset.set) act("set", e.target.dataset.set, e.target.value); });
-  async function gen() {
-    if (!sampleApi) return toast("Claude isn't available in this view."); genBusy = true; render();
-    try {
-      const out = await sampleApi.json(`Write 25 new multiple-choice party trivia questions: one short sentence each, easy to medium, one clearly correct answer and three clearly wrong ones, each option under 24 characters. Mix pop culture, science, geography, food, sport and history. Avoid facts that change over time. Do not repeat these:\n${pool().slice(-200).map(r => r[0]).join("\n")}\nReply with only a JSON array of [question, correct, wrong, wrong, wrong].`, {modelTier: "default"});
-      const have = new Set(pool().map(r => normKey(r[0]))); let n = 0;
-      for (const r of Array.isArray(out) ? out : []) if (Array.isArray(r) && r.length === 5 && r.every(x => typeof x === "string" && x.trim()) && new Set(r.slice(1).map(normKey)).size === 4 && !have.has(normKey(r[0]))) { GEN.push(r.map((x, i) => x.trim().slice(0, i ? 40 : 160))); have.add(normKey(r[0])); n++; }
-      lsSet("sub-gen", GEN); DICT = null; toast(n ? `Claude added ${n} questions.` : "Nothing usable came back. Try again.");
-    } catch (e) { toast(e?.code === "rate_limited" ? "Claude is busy. Try again in a minute." : "Claude couldn't write questions just now."); }
-    genBusy = false; render();
-  }
-  async function connect(v) {
-    db = await Hub.db();
-    if (v === "host") { try { sampleApi = await window.claude?.use?.("sample"); } catch {} }
-    if (!db) return;
-    if (v === "host") db.doc("pass/sub").onSnapshot(s => { if (!s.metadata?.fromCache) accept(s.data()); }, e => console.warn(e));
-    let first = true; const live = db.doc("games/sub");
-    live.onSnapshot(snap => {
-      const raw = snap.data(), d = raw && sane(JSON.parse(JSON.stringify(raw)));
-      if (v === "host") { if (first && snap.metadata?.fromCache) return; ref = live; if (first) { first = false; if (d && d.rev >= S.rev) { S = d; render(); } else if (S.rev) commit(); } else if (d && d.rev > S.rev && !snap.metadata?.hasPendingWrites) { S = d; render(); } }
-      else if (d) { S = d; render(); }
-    }, e => console.warn(e));
-  }
-  if (bc) bc.onmessage = e => { if (e.data?.pass) return accept(e.data.pass); const d = sane(e.data); if (Hub.view() !== "host" && d && d.rev >= S.rev) { S = d; render(); } };
-  let shown = "";
+  app.addEventListener("change", e => { const k = e.target.dataset.airset; if (k && curView === "host") { S.set[k] = +e.target.value; commit(); } });
+  /* ---------- the clock: only the host decides when the tank runs out ---------- */
+  let beat = 0, wasPassing = false;
   setInterval(() => {
-    if (!curView || !isOpen()) return;
-    if (curView === "booth") { const st = S.k + Math.max(0, phIn()); if (st !== shown) { shown = st; phone(); } const el = $("#app-sub #subtime"); if (el) el.textContent = mmss(phLeft()); return; }
-    const st = S.k + passing() + (S.own ? S.ps.map(p => +!!window.Phones?.has("sub", p.id)).join("") : ""); if (st !== shown) { shown = st; render(); }
-    const t = Math.min(left(), S.sec * 1000), el = $("#app-sub #subtime"); if (el) el.textContent = mmss(t); $("#subclock")?.classList.toggle("low", t <= 10000);
-    if (curView !== "host" || !S.endsAt) return;
-    if (now() > S.endsAt + 10000) act("resume"); // the host window was asleep or reloaded: give that diver their turn again
-    else if (now() > S.endsAt + GRACE) act("skip", true); // a moment's grace for an answer still on its way
-  }, 200);
+    if (!curView || S.hold) return;
+    if (curView === "host") {
+      if (S.phase === "ready" && now() >= S.at) return open(); if (S.phase === "blown" && now() >= S.at) return onward();
+      if (S.phase === "play" && now() > S.endsAt + 4000) { S.rest = 9000; S.hold = true; return commit(); } // the laptop was asleep: don't punish whoever was holding it
+      if (S.phase === "play" && now() > S.endsAt + 350) return blow();
+    }
+    if (curView === "booth" && (passing() || wasPassing)) { wasPassing = passing(); phone(); }
+    if (curView === "screen" && live()) { tv(); const left = S.endsAt - now(), near = S.phase === "play" && !passing() && left < 3500; app.querySelector(".tank")?.classList.toggle("near", near); if (S.phase === "play" && !passing() && now() - beat > (near ? 260 : 1000)) { beat = now(); if (AU.on) near ? SFX.beep(3) : SFX.tick(9); } }
+  }, 100);
+  async function connect(v) {
+    db = await Hub.db(); if (!db) return;
+    if (v === "host") db.doc("pass/sub").onSnapshot(s => { if (!s.metadata?.fromCache) fromShared(s.data()); }, e => console.warn(e));
+    let first = true; const doc = db.doc("games/sub");
+    doc.onSnapshot(snap => { const raw = snap.data(), d = raw && sane(JSON.parse(JSON.stringify(raw)));
+      if (v === "host") { if (first && snap.metadata?.fromCache) return; ref = doc; if (first) { first = false; if (d && d.rev >= S.rev) { S = d; pause(); render(); } else if (S.rev) commit(); } else if (d && d.rev > S.rev && !snap.metadata?.hasPendingWrites) { S = d; render(); } }
+      else if (d) { S = d; render(); } }, e => console.warn(e));
+  }
+  if (bc) bc.onmessage = e => { if (e.data?.pass) return fromShared(e.data.pass); const d = sane(e.data); if (curView !== "host" && d && d.rev >= S.rev) { S = d; render(); } };
+  addEventListener("storage", e => { if (e.key === "party-pass") fromShared(lsGet("party-pass")); if (e.key === LS_SUB && curView && curView !== "host") { const d = sane(lsGet(LS_SUB)); if (d && d.rev >= S.rev) { S = d; render(); } } });
   return {
-    show(v) { curView = v; lastPhase = null; if (v === "host" && !loaded) { (lsGet("sub-used") || []).forEach(x => used.add(x)); GEN = lsGet("sub-gen") || []; fetch("mc.json").then(r => r.json()).then(r => { MC = r; DICT = null; loaded = true; render(); }).catch(() => toast("Couldn't load the questions.")); } render(); if (!connected) { connected = true; connect(v); } },
-    hide() { if (curView === "host" && isOpen()) act("pause"); curView = ""; app.innerHTML = ""; FX.stopConfetti(true); },
-    seats: () => S.ps.filter(p => p.name.trim()).map(p => ({id: p.id, name: p.name})), lobby: () => S.phase === "lobby", addSeat, card, input,
-    render, act, clock: () => isOpen() && S.endsAt && !passing() ? {key: S.k, left: left()} : null, timedOut: () => false, resume: () => !["lobby", "over"].includes(S.phase), get S() { return S; }
+    show(v) { curView = v; sceneKey = ""; if (v === "host") { if (live() && !S.hold) pause(); if (!BANK.length) fetch("air.json").then(r => r.json()).then(r => { BANK = r; render(); }).catch(() => toast("Couldn't load the categories.")); } render(); if (!connected) { connected = true; connect(v); } },
+    hide() { if (curView === "host") pause(); curView = ""; app.innerHTML = ""; FX.stopConfetti(true); },
+    seats: () => S.ps.filter(p => p.name.trim()).map(p => ({id: p.id, name: p.name})), lobby: () => S.phase === "lobby", card, input,
+    addSeat: name => { let p = S.ps.find(x => !x.name.trim() && document.activeElement?.id !== "dn-" + x.id); if (!p) { if (S.ps.length >= MAX_DIVERS) return null; S.ps.push(p = blank()); } p.name = name; commit(); return p.id; },
+    played: () => S.past.length, forget() { S.past = []; commit(); },
+    render, clock: () => null, timedOut: () => false, resume: () => live(), get S() { return S; }
   };
 })();
 /* ================= shared parts of the phone round games (Ballpark, Word Bluff): players, saving, timers, the host and TV frames ================= */
-function roundGame({slot, title, data, fresh, phases, onTick}) {
-  const app = $("#app-" + slot), LS = slot + "-state-v1"; let view = "", bc = null, lastPhase = null, bank = [], used = new Set(lsGet(slot + "-used") || []);
+function roundGame({slot, title, data, fresh, phases, onTick, oneRound}) {
+  const app = $("#app-" + slot), LS = slot + "-state-v1"; let view = "", bc = null, lastPhase = null, bank = [], used = new Set((lsGet(slot + "-used") || []).filter(x => typeof x === "string"));
   try { bc = new BroadcastChannel("party-" + slot); } catch {}
   const base = k => ({rev: k?.rev || 0, phase: "lobby", players: (k?.players || []).map(p => ({...p, score: 0})), rounds: k?.rounds || 8, sec: k?.sec || 30, round: 0, k: "", endsAt: 0, ...fresh(k)});
   const sane = s => s && typeof s === "object" && Array.isArray(s.players) && s.phase ? {...base(), ...(s = window.scrub(s)), players: s.players.filter(p => p?.id && typeof p.name === "string").map(p => ({...p, score: +p.score || 0}))} : null;
@@ -5373,14 +5325,15 @@ function roundGame({slot, title, data, fresh, phases, onTick}) {
   G.commit = () => { G.S.rev++; lsSet(LS, G.S); try { bc?.postMessage(G.S); } catch {} window.Phones?.flush?.(); G.render(); };
   if (bc) bc.onmessage = e => { const d = sane(e.data); if (view !== "host" && d && d.rev >= G.S.rev) { G.S = d; G.render(); } };
   addEventListener("storage", e => { if (e.key === LS && view !== "host") { const d = sane(lsGet(LS)); if (d) { G.S = d; G.render(); } } });
-  G.draw = () => { let av = bank.filter((_, i) => !used.has(i)); if (!av.length) { used.clear(); av = bank; } const i = bank.indexOf(av[Math.floor(Math.random() * av.length)]); used.add(i); lsSet(slot + "-used", [...used]); return bank[i]; };
+  const keyOf = x => hash(normKey(JSON.stringify(x))); // remembered by what it says, so adding questions later never shuffles the memory
+  G.draw = () => { let av = bank.filter(x => !used.has(keyOf(x))); if (!av.length) { used = new Set([...used].slice(-Math.floor(bank.length / 2))); av = bank.filter(x => !used.has(keyOf(x))); /* the latest half stays out, so nothing repeats within a game */ toast("You've played every one of these, so they're starting again.", 6000); } const x = av[Math.floor(Math.random() * av.length)]; used.add(keyOf(x)); lsSet(slot + "-used", [...used]); return x; };
   G.timer = sec => { G.S.endsAt = now() + sec * 1000; G.S.k = uid(); };
   G.startOver = () => { G.S = {...base(G.S), rev: G.S.rev}; G.commit(); };
   G.arm = (b, text) => { if (b.dataset.armed) return true; b.dataset.armed = 1; b.textContent = text; setTimeout(() => { if (b.isConnected) G.render(); }, 2500); return false; };
   G.board = (pts) => `<table class="ptable"><thead><tr><th>Player</th><th class="n">This round</th><th class="n">Total</th></tr></thead><tbody>${[...G.S.players].sort((a, b) => b.score - a.score).map(p => `<tr><td>${esc(p.name)}</td><td class="n">${pts && pts[p.id] != null ? "+" + pts[p.id] : ""}</td><td class="n">${p.score}</td></tr>`).join("")}</tbody></table>`;
-  G.frame = (guide, main, side) => `<div class="host"><div class="hbar"><div class="rd">${title}<small>${G.S.phase === "lobby" ? "Setup" : G.S.phase === "over" ? "Final scores" : `Round ${G.S.round} of ${G.S.rounds}`}</small></div><span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn danger" data-rg="startOver" title="Clears scores and goes back to setup. Players stay.">Start over</button></div><div class="nowbar" role="status"><span>Do this now</span><p>${guide}</p>${G.S.phase === "lobby" ? How.button(slot) : ""}</div><div class="hgrid"><div class="panel">${main}</div><div class="panel">${side}</div></div></div>`;
+  G.frame = (guide, main, side) => `<div class="host"><div class="hbar"><div class="rd">${title}<small>${G.S.phase === "lobby" ? "Setup" : G.S.phase === "over" ? "Final scores" : oneRound && G.S.rounds < 2 ? "Playing" : `Round ${G.S.round} of ${G.S.rounds}`}</small></div><span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn danger" data-rg="startOver" title="Clears scores and goes back to setup. Players stay.">Start over</button></div><div class="nowbar" role="status"><span>Do this now</span><p>${guide}</p>${G.S.phase === "lobby" ? How.button(slot) : ""}</div><div class="hgrid"><div class="panel">${main}</div><div class="panel">${side}</div></div></div>`;
   G.players = () => G.S.players.length ? `<div class="histlist" style="max-height:none">${G.S.players.map(p => `<div><span>${esc(p.name)}</span><span>${window.Phones?.has(slot, p.id) ? "phone connected" : "no phone"} <button class="pick" data-rg="remove" data-id="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">Remove</button></span></div>`).join("")}</div>` : `<p class="note">Nobody yet. Players go to the player link and type the code on the TV.</p>`;
-  G.settings = () => `<div class="setg"><label>Rounds<select class="fld" data-rgset="rounds">${[5, 8, 10, 15].map(n => `<option ${G.S.rounds === n ? "selected" : ""}>${n}</option>`).join("")}</select></label><label>Seconds to answer<select class="fld" data-rgset="sec">${[20, 30, 45, 60, 90].map(n => `<option ${G.S.sec === n ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>`;
+  G.settings = () => `<div class="setg">${oneRound ? "" : `<label>Rounds<select class="fld" data-rgset="rounds">${[5, 8, 10, 15].map(n => `<option ${G.S.rounds === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>`}<label>Seconds to ${slot === "sk" || slot === "pc" ? "draw" : "answer"}<select class="fld" data-rgset="sec">${[20, 30, 45, 60, 90].map(n => `<option ${G.S.sec === n ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>`;
   G.dots = ids => `<div class="votesin">${G.S.players.map(p => `<i class="${ids.includes(p.id) ? "on" : ""}" title="${esc(p.name)}"></i>`).join("")}<span>${ids.length} of ${G.S.players.length} in</span></div>`;
   G.tvFrame = (body, top = "") => { const ch = G.S.phase !== lastPhase; lastPhase = G.S.phase; if (ch && G.S.phase === "over") FX.confetti(); else if (ch) FX.stopConfetti();
     return `<div class="scr"><div class="substage ${ch ? "enter" : ""}">${top}${body}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; };
@@ -5397,14 +5350,16 @@ function roundGame({slot, title, data, fresh, phases, onTick}) {
   app.addEventListener("change", e => { const t = e.target; if (view !== "host" || !t.dataset.rgset) return; G.S[t.dataset.rgset] = +t.value; G.commit(); });
   setInterval(() => { if (!view) return; const el = $("#rgtime"); if (el) el.textContent = mmss(G.left()); $("#rgclock")?.classList.toggle("low", G.S.endsAt && G.left() <= 5000); if (view === "host") onTick?.(); }, 200);
   G.api = {
-    show(v) { view = v; lastPhase = null; if (v === "host" && !bank.length) fetch(data).then(r => r.json()).then(r => { bank = r; G.render(); }).catch(() => toast("Couldn't load the questions.")); G.render(); },
+    show(v) { view = v; lastPhase = null; if (v === "host" && data && !bank.length) fetch(data).then(r => r.json()).then(r => { bank = r; G.render(); }).catch(() => toast("Couldn't load the questions.")); G.render(); },
     hide() { view = ""; app.innerHTML = ""; FX.stopConfetti(true); },
     render: () => G.render(), get S() { return G.S; },
     seats: () => G.S.players.map(p => ({id: p.id, name: p.name})), lobby: () => G.S.phase === "lobby",
+    played: () => data ? used.size : null, forget() { used.clear(); lsSet(slot + "-used", []); },
+    canJoin: true, // a late arrival joins from the next question
     addSeat: name => { if (G.S.players.length >= 24) return null; const p = {id: uid(), name, score: 0}; G.S.players.push(p); G.commit(); return p.id; },
     clock: () => G.S.endsAt && G.left() > 0 ? {key: slot + G.S.k, left: G.left()} : null, timedOut: () => false, resume: () => !["lobby", "over"].includes(G.S.phase)
   };
-  G.ready = () => bank.length > 0;
+  G.ready = () => !data || bank.length > 0;
   return G;
 }
 /* ================= Ballpark: a question with a number for an answer; everyone guesses on their phone, closest wins ================= */
@@ -5473,19 +5428,20 @@ window.WB = (() => {
   const G = roundGame({slot: "wb", title: "Word Bluff", data: "words.json", fresh: k => ({sec: k?.sec || 60, word: null, fakes: {}, opts: [], votes: {}, knew: [], res: null}), onTick: () => { const S = G.S; if ((S.phase === "write" || S.phase === "vote") && now() > S.endsAt + 800) advance(); },
     phases: {host, tv, act(a) { if (a === "start") start(); if (a === "advance") advance(); if (a === "next") next(); }}});
   const writers = () => G.S.players.filter(p => G.S.fakes[p.id] != null).map(p => p.id), voters = () => G.S.players.filter(p => !G.S.knew.includes(p.id));
-  function write() { const S = G.S, r = G.draw(); Object.assign(S, {word: {title: r[0], text: r[1]}, fakes: {}, opts: [], votes: {}, knew: [], res: null, phase: "write"}); G.timer(S.sec); G.commit(); }
+  function write() { const S = G.S, r = G.draw(); Object.assign(S, {word: {title: r[0], text: r[1], say: r[2] || ""}, fakes: {}, opts: [], votes: {}, knew: [], res: null, phase: "write"}); G.timer(S.sec); G.commit(); }
   function start() { if (G.S.players.length < 2) return toast("Word Bluff needs at least two players."); if (!G.ready()) return toast("Words are still loading."); G.S.players.forEach(p => p.score = 0); G.S.round = 1; write(); }
   function advance() { const S = G.S;
     if (S.phase === "write") { S.knew = R.knew(S.word.text, S.fakes); S.opts = R.options(S.word.text, S.fakes, Math.random); S.phase = "vote"; G.timer(VOTE_SEC); return G.commit(); }
     if (S.phase === "vote") { S.res = R.score(S.opts, S.votes, S.knew); for (const p of S.players) p.score += S.res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); } }
   function next() { const S = G.S; if (S.round >= S.rounds) { S.phase = "over"; S.endsAt = 0; return G.commit(); } S.round++; write(); }
   const optText = o => o.by ? o.by.map(G.nm).join(" and ") : "The real meaning";
+  const sayIt = () => G.S.word.say ? `<p class="sayit"><span>Say it</span> ${esc(G.S.word.say)}</p>` : ""; // only ever on the host's screen
   function host() {
     const S = G.S, top = [...S.players].sort((a, b) => b.score - a.score)[0];
     if (S.phase === "lobby") return G.frame(S.players.length > 1 ? "When everyone's in, click <b>Start Word Bluff</b>." : "Players go to the player link on their phones and type the code on the TV.", `<h3>Word Bluff</h3><p class="note">The TV shows a rare real word. Everyone writes a believable fake meaning on their phone. Then everyone votes for the one they think is real. 2 points for finding it, 1 for every friend your fake fools.</p>${G.settings()}<button class="big-cta" data-rg="start" ${S.players.length > 1 ? "" : "disabled"}>${S.players.length > 1 ? "Start Word Bluff" : "Needs two players"}</button>`, `<h3>Players <small>${S.players.length} joined</small></h3>${G.players()}`);
-    if (S.phase === "write") return G.frame("Read the word out loud. Everyone writes a fake meaning on their phone.", `<div class="qcard"><p class="q">${esc(S.word.title)}</p><p class="a"><span>Real meaning</span><b>${esc(S.word.text)}</b></p></div>${G.dots(writers())}<button class="big-cta" data-rg="advance">Move on to voting</button>`, G.board());
-    if (S.phase === "vote") return G.frame("Read every meaning out loud. Everyone votes on their phone for the real one.", `<h3>${esc(S.word.title)}</h3><ol class="wbopts">${S.opts.map(o => `<li>${esc(o.text)} <small>${esc(optText(o))}</small></li>`).join("")}</ol>${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="advance">Show the answer</button>`, G.board());
-    if (S.phase === "reveal") return G.frame("Read out who fooled whom, then go on.", `<h3>${esc(S.word.title)}: ${esc(S.word.text)}</h3>${S.knew.length ? `<p class="note">${S.knew.map(G.nm).map(esc).join(", ")} knew it already (+2).</p>` : ""}<button class="big-cta" data-rg="next">${S.round >= S.rounds ? "See the final scores" : "Next word"}</button>`, G.board(S.res));
+    if (S.phase === "write") return G.frame("Read the word out loud. Everyone writes a fake meaning on their phone.", `<div class="qcard"><p class="q">${esc(S.word.title)}</p>${sayIt()}<p class="a"><span>Real meaning</span><b>${esc(S.word.text)}</b></p></div>${G.dots(writers())}<button class="big-cta" data-rg="advance">Move on to voting</button>`, G.board());
+    if (S.phase === "vote") return G.frame("Read every meaning out loud. Everyone votes on their phone for the real one.", `<h3>${esc(S.word.title)}</h3>${sayIt()}<ol class="wbopts">${S.opts.map(o => `<li>${esc(o.text)} <small>${esc(optText(o))}</small></li>`).join("")}</ol>${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="advance">Show the answer</button>`, G.board());
+    if (S.phase === "reveal") return G.frame("Read out who fooled whom, then go on.", `<h3>${esc(S.word.title)}: ${esc(S.word.text)}</h3>${sayIt()}${S.knew.length ? `<p class="note">${S.knew.map(G.nm).map(esc).join(", ")} knew it already (+2).</p>` : ""}<button class="big-cta" data-rg="next">${S.round >= S.rounds ? "See the final scores" : "Next word"}</button>`, G.board(S.res));
     return G.frame(`<b>${esc(top?.name || "")}</b> wins. Play again, or pick another game.`, `<h3>${esc(top?.name || "")} wins</h3><button class="big-cta" data-rg="start">Play again</button>`, G.board());
   }
   function tv() {
@@ -5627,17 +5583,101 @@ window.WW = (() => {
     input(id, m) { const S = G.S; if (G.view !== "host" || S.phase !== "vote" || m.k !== S.k || !G.P(id) || S.votes[id] != null) return; const a = S.order[m.pick]; if (!Number.isInteger(m.pick) || !a) return; S.votes[id] = a; S.players.every(p => S.votes[p.id] != null) ? go() : G.commit(); }
   };
 })();
+
+/* ================= Broken Pencil: draw it, caption it, draw the caption, and see what is left at the end ================= */
+const PencilRules = {
+  steps: n => Math.min(n, 6), // each story visits this many people, never the same one twice
+  book: (player, step, n) => (player + step) % n, // which story a player works on at each step
+};
+window.PC = (() => {
+  const R = PencilRules, P2 = PartyRules, GRACE = 2500;
+  const G = partyGame({slot: "pc", title: "Broken Pencil", data: "pencil.json", oneRound: true, fresh: k => ({sec: k?.sec || 60, rounds: 1, order: [], books: [], step: 0, in: [], show: 0, page: 0, votes: {}, res: null}), onTick: () => { const S = G.S; if (S.phase === "make" && now() > S.endsAt + GRACE) next(); if (S.phase === "vote" && now() > S.endsAt + 800) finish(); },
+    phases: {host, tv, act(a) { if (a === "start") G.begin(begin); if (a === "go") next(); if (a === "page") page(); if (a === "tally") finish(); }}});
+  function begin() { const S = G.S, ids = S.players.map(p => p.id); Object.assign(S, {rounds: 1, order: ids, books: ids.map(() => ({pages: [{text: G.draw(), id: null}]})), step: 1, show: 0, page: 0, votes: {}, res: null}); step(); }
+  const total = () => R.steps(G.S.order.length), drawing = () => G.S.step % 2 === 1; // page 0 is the prompt, page 1 a drawing, page 2 a caption...
+  function step() { const S = G.S; S.phase = "make"; S.in = []; G.timer(drawing() ? S.sec : Math.max(25, Math.round(S.sec * .6))); G.commit(); }
+  const bookOf = id => { const S = G.S, i = S.order.indexOf(id); return i < 0 ? null : S.books[R.book(i, S.step - 1, S.order.length)]; };
+  // the page this player works from: a caption when drawing, a drawing when captioning
+  const from = id => { const pages = bookOf(id)?.pages || [], kind = drawing() ? "text" : "ink"; for (let i = pages.length - 1; i >= 0; i--) if (pages[i][kind]) return pages[i]; return null; };
+  function next() { const S = G.S; for (const id of S.order) { const b = bookOf(id); if (b.pages.length <= S.step) b.pages.push({id, late: true}); } if (S.step >= total()) { S.phase = "show"; S.show = 0; S.page = 0; S.endsAt = 0; return G.commit(); } S.step++; step(); }
+  function page() { const S = G.S, b = S.books[S.show]; if (S.page < b.pages.length - 1) S.page++; else if (S.show < S.books.length - 1) { S.show++; S.page = 0; } else { S.phase = "vote"; G.timer(VOTE_TIME); } G.commit(); }
+  function finish() { const S = G.S; if (S.phase !== "vote") return; const n = {}; for (const b of Object.values(S.votes)) n[b] = (n[b] || 0) + 1; const top = Math.max(0, ...Object.values(n)); for (const p of S.players) p.score = 0; S.books.forEach((b, i) => b.pages.forEach(x => { const p = G.P(x.id); if (p && n[i]) p.score += n[i]; })); S.best = top ? +Object.keys(n).find(k => n[k] === top) : 0; S.phase = "over"; S.endsAt = 0; G.commit(); }
+  const svg = code => `<svg class="pcink" viewBox="-12 -12 536 536" role="img" aria-label="Drawing"><path d="${P2.path(code)}"/></svg>`;
+  const leaf = (x, i) => i === 0 ? `<div class="pcpage first"><small>It started as</small><b>${esc(x.text)}</b></div>` : x.ink ? `<div class="pcpage">${svg(x.ink)}<small>${esc(G.nm(x.id))} drew</small></div>` : x.text ? `<div class="pcpage"><b>${esc(x.text)}</b><small>${esc(G.nm(x.id))} saw</small></div>` : `<div class="pcpage"><b>Ran out of time</b><small>${esc(G.nm(x.id))}</small></div>`;
+  const title = b => b.pages[0].text;
+  function host() { const S = G.S;
+    if (S.phase === "lobby") return G.lobbyHost("Everyone gets a silly scene to draw. Pass it on, and the next person writes what they think it is. The next one draws that, and so on. Then the TV shows what each scene turned into.");
+    if (S.phase === "make") return G.frame(drawing() ? "Everyone draws what's on their phone. No letters or numbers." : "Everyone writes what they think the drawing shows.", `<h3>${drawing() ? "Drawing" : "Describing"} <small>step ${S.step} of ${total()}</small></h3>${G.dots(S.in)}<button class="big-cta" data-rg="go">Move on now</button>`, `<h3>Players</h3>${G.players()}`);
+    if (S.phase === "show") { const b = S.books[S.show], end = S.page >= b.pages.length - 1; return G.frame("Click through each story on the TV. Leave time to laugh.", `<h3>Story ${S.show + 1} of ${S.books.length}</h3><p class="note">Page ${S.page + 1} of ${b.pages.length}</p><button class="big-cta" data-rg="page">${!end ? "Next page" : S.show < S.books.length - 1 ? "Next story" : "Vote for the best one"}</button>`, `<h3>Players</h3>${G.players()}`); }
+    if (S.phase === "vote") return G.frame("Everyone picks the best story on their phone.", `<h3>Best story</h3><ol class="wbopts">${S.books.map(b => `<li>${esc(title(b))}</li>`).join("")}</ol>${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="tally">Show the winner</button>`, `<h3>Players</h3>${G.players()}`);
+    return G.frame("Play again for new scenes, or pick another game.", `<h3>Best story: ${esc(title(S.books[S.best || 0]))}</h3><button class="big-cta" data-rg="start">Play again</button>`, G.board()); }
+  function tv() { const S = G.S, strip = b => `<div class="pcstrip" style="--n:${b.pages.length}">${b.pages.map(leaf).join("")}</div>`;
+    if (S.phase === "lobby") return G.lobbyTV("Broken", "Pencil", "Join on your phone");
+    if (S.phase === "make") return G.tvFrame(`<div class="hero"><div class="huge">${drawing() ? "Draw it" : "What is it?"}</div><div class="sub">${drawing() ? "Draw what's on your phone. No letters or numbers." : "Someone drew this for you. Write what you think it is."}</div></div>`, `<div class="subtop"><div class="kicker">Step ${S.step} of ${total()}</div>${G.clockTV()}<div class="kicker">${G.dots(S.in)}</div></div>`);
+    if (S.phase === "show") { const b = S.books[S.show], x = b.pages[S.page]; return G.tvFrame(`<div class="pcbig">${leaf(x, S.page)}</div>${S.page ? `<div class="pcsmall">${b.pages.slice(0, S.page).map(leaf).join("")}</div>` : ""}`, `<div class="subtop"><div class="kicker">Story ${S.show + 1} of ${S.books.length}</div><span></span><div class="kicker">${S.page + 1} of ${b.pages.length}</div></div>`); }
+    if (S.phase === "vote") return G.tvFrame(`<div class="subq">Which story was best?</div><ol class="wbtv ${crowd(S.books.length)}">${S.books.map(b => `<li>${esc(title(b))}</li>`).join("")}</ol>`, `<div class="subtop"><div class="kicker">Vote on your phone</div>${G.clockTV()}<div class="kicker">${G.dots(Object.keys(S.votes))}</div></div>`);
+    return G.tvFrame(`<div class="subq">The best story</div>${strip(S.books[S.best || 0])}`); }
+  return {...G.api,
+    card(id) { const S = G.S;
+      if (S.phase === "lobby") return G.wait("You're in", "Broken Pencil starts soon.");
+      if (S.phase === "over") return G.wait("That's the lot", "Look at the TV."); if (S.phase === "show") return G.wait("Look at the TV", "See what your scene turned into.");
+      if (!S.order.includes(id)) return G.wait("You'll be in the next one", "This set of stories has started.");
+      if (S.phase === "vote") return {t: "choose", k: S.k, h: "Which story was best?", opts: S.books.map((b, i) => [String(i), title(b)]), done: S.votes[id] != null, left: G.left()};
+      const f = from(id), done = S.in.includes(id), base = {k: S.k, done, left: G.left()};
+      return drawing() ? {...base, t: "draw", h: `Draw ${f?.text || "anything you like"}`, p: "No letters or numbers."} : {...base, t: "text", h: "What is this?", p: f ? "Write what you think it shows." : "No drawing arrived. Write anything you like.", max: 60, ink: done ? "" : f?.ink || ""}; },
+    input(id, m) { const S = G.S; if (G.view !== "host" || m.k !== S.k || !G.P(id) || !S.order.includes(id)) return;
+      if (S.phase === "vote") { if (S.votes[id] != null || !Number.isInteger(m.pick) || !S.books[m.pick]) return; S.votes[id] = m.pick; return S.order.filter(G.P).every(p => S.votes[p] != null) ? finish() : G.commit(); }
+      if (S.phase !== "make" || S.in.includes(id)) return; const b = bookOf(id);
+      if (drawing()) { if (!P2.unpack(m.ink)) return; b.pages.push({id, ink: m.ink}); } else { const t = String(m.text ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60); if (!t) return; b.pages.push({id, text: t}); }
+      S.in.push(id); S.order.filter(G.P).every(p => S.in.includes(p)) ? next() : G.commit(); }
+  };
+})();
+
+/* ================= One Lie: two true things and one made up; the room works out which ================= */
+window.OL = (() => {
+  const G = partyGame({slot: "ol", title: "One Lie", data: null, oneRound: true, fresh: k => ({sec: k?.sec || 90, rounds: 1, facts: {}, order: [], who: null, opts: [], votes: {}, res: null}), onTick: () => { const S = G.S; if (S.phase === "write" && now() > S.endsAt + 800) go(); if (S.phase === "vote" && now() > S.endsAt + 800) go(); },
+    phases: {host, tv, act(a) { if (a === "start") G.begin(ask); if (a === "go") go(); if (a === "next") turn(); }}});
+  function ask() { Object.assign(G.S, {phase: "write", facts: {}, order: [], who: null, votes: {}, res: null}); G.timer(G.S.sec); G.commit(); }
+  function go() { const S = G.S; if (S.phase === "write") { S.order = Object.keys(S.facts).filter(G.P).sort(() => Math.random() - .5); S.round = 0; S.rounds = Math.max(1, S.order.length); return turn(); } if (S.phase === "vote") G.finish(score()); }
+  function turn() { const S = G.S; if (S.round >= S.order.length) { S.phase = "over"; S.endsAt = 0; return G.commit(); } const id = S.order[S.round++]; Object.assign(S, {who: id, opts: S.facts[id].map((text, i) => ({text, lie: i === 2})).sort(() => Math.random() - .5), votes: {}, res: null, phase: "vote"}); G.timer(45); G.commit(); }
+  function score() { const S = G.S, r = {}; for (const [v, i] of Object.entries(S.votes)) { if (S.opts[i]?.lie) r[v] = 2; else r[S.who] = (r[S.who] || 0) + 1; } return r; }
+  const said = i => Object.entries(G.S.votes).filter(([, v]) => v === i).map(([id]) => esc(G.nm(id)));
+  function host() { const S = G.S;
+    if (S.phase === "lobby") return G.lobbyHost("Everyone writes two true things about themselves and one lie. Then you go round, and the room votes for the lie. 2 points for spotting it, and 1 to the liar for everyone they fool.");
+    if (S.phase === "write") return G.frame("Give everyone a minute. The stranger the truth, the better.", `<h3>Two truths and a lie</h3>${G.dots(Object.keys(S.facts))}<button class="big-cta" data-rg="go" ${Object.keys(S.facts).length ? "" : "disabled"}>Start guessing</button>`, G.board());
+    if (S.phase === "vote") return G.frame(`Ask <b>${esc(G.nm(S.who))}</b> to read all three out loud. Ask questions, then everyone votes.`, `<h3>${esc(G.nm(S.who))}</h3><ol class="wbopts">${S.opts.map(o => `<li>${esc(o.text)}</li>`).join("")}</ol>${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="go">Show the lie</button>`, G.board());
+    if (S.phase === "reveal") return G.frame("Get the story behind the true ones, then go on.", `<h3>The lie: ${esc(S.opts.find(o => o.lie)?.text)}</h3><button class="big-cta" data-rg="next">${S.round >= S.order.length ? "See the final scores" : `Next: ${esc(G.nm(S.order[S.round]))}`}</button>`, G.board(S.res));
+    return G.overHost(); }
+  function tv() { const S = G.S, list = rev => `<div class="wbword">${esc(G.nm(S.who))}</div><ol class="wbtv ${rev ? "rev" : ""}">${S.opts.map((o, i) => `<li class="${rev && o.lie ? "real" : ""}">${esc(o.text)}${rev ? `<small>${o.lie ? "The lie" : "True"}${said(i).length ? ` · picked by ${said(i).join(", ")}` : ""}</small>` : ""}</li>`).join("")}</ol>`;
+    if (S.phase === "lobby") return G.lobbyTV("One", "Lie", "Join on your phone");
+    if (S.phase === "write") return G.tvFrame(`<div class="hero"><div class="huge">Two truths, one lie</div><div class="sub">Write them on your phone. Make the true ones hard to believe.</div></div>`, `<div class="subtop"><span></span>${G.clockTV()}<div class="kicker">${G.dots(Object.keys(S.facts))}</div></div>`);
+    if (S.phase === "vote") return G.tvFrame(`${list()}<div class="sub center">Which one is the lie?</div>`, G.head(Object.keys(S.votes)));
+    if (S.phase === "reveal") return G.tvFrame(list(true), G.head());
+    return G.overTV("Hardest to fool"); }
+  return {...G.api,
+    card(id) { const S = G.S;
+      if (S.phase === "lobby") return G.wait("You're in", "One Lie starts soon.");
+      if (S.phase === "write") return {t: "three", k: S.k, done: !!S.facts[id], left: G.left()};
+      if (S.phase === "vote") return id === S.who ? G.wait("Keep a straight face", "Read your three out loud. Everyone is guessing.") : {t: "choose", k: S.k, h: `Which one is ${G.nm(S.who)}'s lie?`, opts: S.opts.map((o, i) => [String(i), o.text]), done: S.votes[id] != null, left: G.left()};
+      return S.phase === "reveal" ? G.ptsCard(id, S.opts[S.votes[id]]?.lie ? "You spotted it" : id === S.who ? "Your secret's out" : "Fooled") : G.wait("Game over", "Look at the TV."); },
+    input(id, m) { const S = G.S; if (G.view !== "host" || m.k !== S.k || !G.P(id)) return;
+      if (S.phase === "write" && !S.facts[id]) { const f = Array.isArray(m.three) ? m.three.slice(0, 3).map(t => String(t ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 80)) : []; if (f.length !== 3 || f.some(t => !t)) return; S.facts[id] = f; return S.players.every(p => S.facts[p.id]) ? go() : G.commit(); }
+      if (S.phase === "vote" && id !== S.who && S.votes[id] == null) { if (!Number.isInteger(m.pick) || !S.opts[m.pick]) return; S.votes[id] = m.pick; S.players.every(p => p.id === S.who || S.votes[p.id] != null) ? go() : G.commit(); } }
+  };
+})();
 /* ================= the shell: picks the view, the game, and runs the countdown ================= */
 const GAMES = {
   ll: {name: "Loosest Link", mod: () => window.LL, how: "A quiz with a chain of points. Vote someone out each round.", who: "4 to 15 players, or two teams", phones: "One phone, passed around to vote"},
   links: {name: "Missing Links", mod: () => window.GN, how: "Find the words joining the top of a ladder to the bottom.", who: "Two teams", phones: "No phone needed"},
   hive: {name: "Hive Mind", mod: () => window.HIVE, how: "Guess the most popular answers before three strikes.", who: "Two teams", phones: "No phone needed"},
-  sub: {name: "Low Air", mod: () => window.SUB, how: "Divers answer trivia. Wrong answers cost air. Race to the surface.", who: "2 to 20 players", phones: "One phone, passed around"}
+  sub: {name: "Low Air", mod: () => window.SUB, how: "One leaking air tank. Name something in the category to get rid of it before it runs out.", who: "2 to 16 players", phones: "One phone, passed around"}
 };
 if (window.BP) GAMES.bp = {name: "Ballpark", mod: () => window.BP, how: "A question with a number for an answer. Closest guess wins.", who: "1 to 24 players", phones: "Everyone guesses on their own phone"};
 if (window.HA) GAMES.ha = {name: "Last Laugh", mod: () => window.HA, how: "One silly prompt. Write the funniest answer, then vote for the best.", who: "3 to 24 players", phones: "Everyone writes and votes on their own phone"};
 if (window.SK) GAMES.sk = {name: "Odd Sketch", mod: () => window.SK, how: "Everyone draws the same thing, except one person who got something different. Spot them.", who: "3 to 24 players", phones: "Everyone draws on their own phone"};
 if (window.WW) GAMES.ww = {name: "Who Would", mod: () => window.WW, how: "Pick the friend most likely to do it. Match the room to score.", who: "3 to 24 players", phones: "Everyone votes on their own phone"};
+if (window.PC) GAMES.pc = {name: "Broken Pencil", mod: () => window.PC, how: "Draw it, describe it, draw the description. See what is left at the end.", who: "3 to 24 players", phones: "Everyone draws on their own phone"};
+if (window.OL) GAMES.ol = {name: "One Lie", mod: () => window.OL, how: "Two true things about you and one lie. Can the room tell?", who: "3 to 24 players", phones: "Everyone writes on their own phone"};
 if (window.WB) GAMES.wb = {name: "Word Bluff", mod: () => window.WB, how: "Write a fake meaning for a rare real word. Fool your friends, find the real one.", who: "2 to 24 players", phones: "Everyone writes and votes on their own phone"};
 if (window.Phones) { GAMES.ll.phones = "Everyone votes on their own phone"; GAMES.sub.phones = "Everyone answers on their own phone"; }
 // A small emblem for each game, drawn in its own colour.
@@ -5647,6 +5687,8 @@ const ART = {
   hive: `<svg viewBox="0 0 160 64">${[[56, 20], [80, 20], [104, 20], [68, 41], [92, 41]].map(([x, y], i) => `<path d="M${x} ${y - 12}l10.4 6v12L${x} ${y + 12}l-10.4-6v-12z" fill="currentColor" opacity="${[1, .55, .3, .75, .45][i]}"/>`).join("")}</svg>`,
   sub: `<svg viewBox="0 0 160 64">${[[60, 46, 9], [84, 30, 6], [100, 16, 4], [72, 18, 3.5], [110, 40, 3]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="currentColor" stroke-width="3"/>`).join("")}</svg>`,
   bp: `<svg viewBox="0 0 160 64"><path d="M20 40h120" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/><path d="M52 40v-10M104 40v-10M124 40v-10" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/><path d="M84 46V18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="84" cy="14" r="7" fill="currentColor"/></svg>`,
+  pc: `<svg viewBox="0 0 160 64"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M22 26h44l6 6-8 6 6 6H22zM22 26l-10 9 10 9"/><path d="M88 20h40v18H88l6-6-8-6zM128 20h10v18h-10"/></g><path d="M30 56q8-8 16 0t16 0 16 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/></svg>`,
+  ol: `<svg viewBox="0 0 160 64">${[0, 1, 2].map(i => `<rect x="30" y="${8 + i * 18}" width="100" height="12" rx="2" fill="currentColor" opacity="${i === 1 ? 1 : .35}"/>`).join("")}<path d="M112 26l10 12M122 26l-10 12" stroke="#101010" stroke-width="3.5" stroke-linecap="round"/></svg>`,
   ha: `<svg viewBox="0 0 160 64"><circle cx="80" cy="32" r="24" fill="currentColor"/><path d="M68 25q3-4 6 0M86 25q3-4 6 0" fill="none" stroke="#141415" stroke-width="3.5" stroke-linecap="round"/><path d="M66 34h28a14 14 0 0 1-28 0z" fill="#141415"/></svg>`,
   sk: `<svg viewBox="0 0 160 64">${[34, 66, 98].map((x, i) => `<rect x="${x}" y="${i === 2 ? 8 : 14}" width="28" height="36" rx="4" fill="currentColor" opacity="${i === 2 ? 1 : .4}"/><path d="${i === 2 ? `M${x + 7} 32l7-12 7 12z` : `M${x + 7} 32a7 7 0 1 0 14 0a7 7 0 1 0-14 0`}" fill="none" stroke="#141415" stroke-width="3" stroke-linejoin="round"/>`).join("")}</svg>`,
   ww: `<svg viewBox="0 0 160 64">${[[48, .4], [80, 1], [112, .4]].map(([x, o]) => `<g fill="currentColor" opacity="${o}"><circle cx="${x}" cy="24" r="9"/><path d="M${x - 15} 54a15 15 0 0 1 30 0z"/></g>`).join("")}</svg>`,
@@ -5698,20 +5740,23 @@ window.Hub = (() => {
   const tv = () => { const t = lsGet("party-tv"); return t && now() - t.at < 3000 ? t : null; };
   const tvText = () => { const t = tv(); return !t ? ["", "No TV window open on this computer"] : t.sound ? ["ok", "TV window open, sound on"] : ["warn", "TV window open. Click once inside it to turn on sound"]; };
   function tvDot() { const e = $("#tvdot"), [c, t] = tvText(); if (e && e.textContent !== t) { e.className = "chip " + (c === "ok" ? "live" : c); e.innerHTML = `<i></i>${t}`; } }
+  // What has been played, so nothing comes round twice until a game has run out.
+  const memory = () => { const rows = Object.entries(GAMES).map(([k, g]) => [k, g.name, g.mod().played?.()]).filter(r => r[2]); return `<section class="memory"><h2 class="pickh">Played before</h2>${rows.length ? `<p class="note">These won't come up again until you've been through every one. Starting a game over keeps them.</p><div class="memlist">${rows.map(([k, n, c]) => `<div data-g-row="${k}"><b>${n}</b><span>${c} played</span><button class="tbtn" data-forget="${k}" aria-label="Let ${n} repeat its questions">Allow again</button></div>`).join("")}</div>` : `<p class="note">Nothing yet. Every question you play is remembered here, so your next game night starts fresh.</p>`}</section>`; };
   function draw() {
     if (view === "host") {
       app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
         <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, make it full screen, then click it once for sound.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
         ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for every game that uses phones</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this with their phone camera, or goes to <b>${esc(playShort())}</b> and types <b class="roomcode">${esc(Phones.code())}</b>. The TV shows both. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
-        <h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="glab"><b>${g.name}</b></span><span class="gart" aria-hidden="true"><i></i>${ART[k] || ""}<i></i></span><span class="gbody"><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div></div>`;
+        <h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="glab"><b>${g.name}</b></span><span class="gart" aria-hidden="true"><i></i>${ART[k] || ""}<i></i></span><span class="gbody"><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div>${memory()}</div>`;
       $("#tvdot").textContent = ""; tvDot();
     } else if (view === "screen") app.innerHTML = `<div class="scr"><div class="substage"><div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">The host is picking a game</div></div></div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`;
     else if (view === "booth") app.innerHTML = `<div class="booth"><div class="bhead"><b>Game Night</b></div><div class="panel"><h2>${ptr.g ? "No phone needed" : "Ready"}</h2><p class="note">${ptr.g ? "This game is played out loud." : "Keep this page open. It changes by itself when the host starts a game."}</p></div></div>`;
-    else if (!view) app.innerHTML = `<div class="land"><div class="land-in"><div class="land-top"><div><div class="mark"><span>Game Night</span></div><div class="word">${["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"][Object.keys(GAMES).length] || "Lots of"} party games, one host, one TV</div><p class="lede">One person hosts from a laptop while everyone watches the TV. What is this screen for?</p></div><div class="land-lad" aria-hidden="true">${["GAME", "NIGHT"].map(w => `<div class="wrow fixed">${[...w].map(c => `<span class="tl on">${c}</span>`).join("")}</div>`).join("")}</div></div><div class="doors"><button class="door" data-v="host"><h2>I'm the host</h2><p>Run the games from this laptop or iPad.</p></button><button class="door" data-v="screen"><h2>This is the TV</h2><p>Show the games to everyone.</p></button>${window.Phones ? "" : `<button class="door" data-v="booth"><h2>Pass-around phone</h2><p>One phone for the whole room, signed in as the host.</p></button>`}</div><p class="note">If someone shared this link with you and you want to host, keep your host and TV windows in the same browser. Your games stay in it, ${window.Phones ? `and nothing needs an account.</p><p class="note">Players don't use this page. On their phones they go to <b>${esc(playShort())}</b> and type the code shown on the TV.` : "and anything Claude writes uses your own account."}</p></div></div>`;
+    else if (!view) app.innerHTML = `<div class="land"><div class="land-in"><div class="land-top"><div><div class="mark"><span>Game Night</span></div><div class="word">${["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"][Object.keys(GAMES).length] || "Lots of"} party games, one host, one TV</div><p class="lede">One person hosts from a laptop while everyone watches the TV. What is this screen for?</p></div><div class="tapes" aria-hidden="true">${["sub", window.SK ? "sk" : "links", "ll"].map(k => `<div class="gamecard" data-g="${k}"><span class="glab"><b>${GAMES[k].name}</b></span><span class="gart"><i></i>${ART[k]}<i></i></span></div>`).join("")}</div></div><div class="doors"><button class="door" data-v="host"><h2>I'm the host</h2><p>Run the games from this laptop or iPad.</p></button><button class="door" data-v="screen"><h2>This is the TV</h2><p>Show the games to everyone.</p></button>${window.Phones ? "" : `<button class="door" data-v="booth"><h2>Pass-around phone</h2><p>One phone for the whole room, signed in as the host.</p></button>`}</div><p class="note">If someone shared this link with you and you want to host, keep your host and TV windows in the same browser. Your games stay in it, ${window.Phones ? `and nothing needs an account.</p><p class="note">Players don't use this page. On their phones they go to <b>${esc(playShort())}</b> and type the code shown on the TV.` : "and anything Claude writes uses your own account."}</p></div></div>`;
   }
   app.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     if (VIEWS.includes(b.dataset.v)) return start(b.dataset.v);
+    if (b.dataset.forget) { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again"; return; } GAMES[b.dataset.forget]?.mod().forget?.(); return draw(); }
     if (b.dataset.g) { home = false; ptr.g = b.dataset.g; ptr.how = null; save(); apply(); }
   });
   /* sound: any click unlocks it, on the TV and on the host */
