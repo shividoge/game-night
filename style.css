@@ -585,7 +585,8 @@ body:has(.scr) .wm{position:fixed;left:50%;bottom:calc(8px + env(safe-area-inset
 #app-ww,[data-g=ww],[data-c=ww]{--blue:#4B5568;--cyan:#424B5D;--neon:#C9D2E3}
 #app-pc,[data-g=pc],[data-c=pc]{--blue:#6B5700;--cyan:#5C4A00;--neon:#F2DF6B}
 #app-ol,[data-g=ol],[data-c=ol]{--blue:#83308A;--cyan:#732879;--neon:#EDA9F2}
-#app-pc .scr,#app-ol .scr,#app-ll .scr,#app-gn .scr,#app-hive .scr,#app-sub .scr,#app-bp .scr,#app-wb .scr,#app-ha .scr,#app-sk .scr,#app-ww .scr{background:color-mix(in srgb,var(--neon) 34%,var(--paper))}
+#app-im,[data-g=im],[data-c=im]{--blue:#7A4522;--cyan:#683A1B;--neon:#D8B08C}
+#app-pc .scr,#app-ol .scr,#app-im .scr,#app-ll .scr,#app-gn .scr,#app-hive .scr,#app-sub .scr,#app-bp .scr,#app-wb .scr,#app-ha .scr,#app-sk .scr,#app-ww .scr{background:color-mix(in srgb,var(--neon) 34%,var(--paper))}
 /* Home: one card per game, each in its own colour */
 .gamelist{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .gamecard{padding:0;overflow:hidden;gap:0;grid-template-rows:auto 1fr}
@@ -702,6 +703,12 @@ body:has(.booth) .wm{padding:16px;background:none;color:var(--dim)}body:has(#app
 .naward h2{margin:0;padding:calc(var(--u)*1.3) calc(var(--u)*2) calc(var(--u)*1.1);background:#FBFAF8;border-top:calc(var(--u)*.8) solid var(--blue);font:900 calc(var(--u)*5.4)/1 var(--display);font-stretch:62%;text-transform:uppercase;word-spacing:.1em}.naward .hero .sub{color:var(--ice)}
 .onair{display:grid;gap:2px;margin:0;padding:12px 14px;background:var(--goldbg);border:2px solid var(--rule2);border-radius:3px;font-size:15px;line-height:20px}.onair span{font:500 13px/18px var(--mono)}.onair b{font-size:18px;line-height:24px}
 .awh{margin:28px 0 8px;font:900 32px/1 var(--display);font-stretch:62%;text-transform:uppercase;word-spacing:.1em}.awlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:0 24px;margin:0;padding:0;list-style:none}.awlist li{display:grid;grid-template-columns:16px 1fr;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--rule)}
+/* Extras: double points, forfeits, music */
+.extras{display:grid;gap:12px}.extras>:not(h2){max-width:760px}.extras .tog{align-items:start;cursor:pointer}.extras .tog input{flex:none;margin:2px 0 0}.extras .tog b,.extras .tog small{display:block}.extras .tog b{font-size:17px;line-height:26px}.extras .tog small{font-size:14px;line-height:20px;color:var(--mist)}.extras textarea{font:400 16px/26px var(--body);resize:vertical}
+#musicbtn{position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:40;min-height:44px;background:var(--void);border:2px solid var(--rule2);color:var(--ice)}.host{padding-bottom:84px}
+#daredlg{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:24px;border:2px solid var(--rule2);border-radius:3px;background:var(--panel);color:var(--ice)}#daredlg[open]{display:grid;gap:12px}#daredlg::backdrop{background:#0f0f10d9}#daredlg h2,#daredlg p{margin:0}
+#daredlg .daretext{margin:4px 0 8px;padding:20px;border-radius:3px;background:color-mix(in srgb,var(--neon) 60%,var(--paper));font:600 24px/32px var(--body);text-wrap:balance}
+#daretv{--u:min(1vw,1.78vh);position:fixed;inset:0;z-index:34;display:flex;padding:calc(var(--u)*3) calc(var(--u)*4) calc(var(--u)*5);background:var(--paper)}#daretv .hero{align-content:center}#daretv .daretext{max-width:26ch;margin:0 auto;font:600 calc(var(--u)*4.4)/1.25 var(--body);color:var(--ice);text-wrap:balance}
 #phonechip{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:40;background:var(--panel2);border:1px solid var(--rule2);min-height:44px}
 #phones{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--panel);color:var(--ice);border:1px solid var(--rule2);border-radius:3px;padding:24px}
 #phones[open]{display:grid;gap:16px}#phones::backdrop{background:#0f0f10cc}#phones h2{margin:0;font:600 28px/32px var(--display)}
@@ -766,3 +773,7 @@ textarea.ansin{resize:vertical;font:500 20px/28px var(--body)}
 .booth .bhead .num.low{color:var(--bad)}
 #cheers{position:fixed;inset:0;z-index:28;pointer-events:none;overflow:hidden}#cheers div{position:absolute;bottom:7vh;padding:1vh 1.6vh;background:var(--goldbg);border:2px solid var(--rule2);border-radius:3px;font:900 4vh/1 var(--display);font-stretch:62%;text-transform:uppercase;word-spacing:.08em;color:var(--ice);animation:cheerup 2.8s var(--ease) both}#cheers small{display:block;margin-top:.5vh;font:500 1.7vh/1.2 var(--mono);font-stretch:100%;text-transform:none}
 @keyframes cheerup{0%{opacity:0;transform:translateY(5vh)}12%,75%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-3vh)}}@media(prefers-reduced-motion:reduce){#cheers div{animation:none}}
+/* Impostor: everyone's clue under their name. More people means more columns and smaller type, so 24 still fit */
+.imwall{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}.imwall.c2{grid-template-columns:repeat(3,minmax(0,1fr))}.imwall.c3{grid-template-columns:repeat(4,minmax(0,1fr))}.imwall li{padding:8px 12px;border:2px solid var(--rule2);border-radius:3px;background:var(--panel)}.imwall small,.imwall b{display:block;overflow-wrap:anywhere}.imwall small{font-size:14px;line-height:20px;color:var(--mist)}.imwall b{font-size:18px;line-height:24px}.imwall [aria-current]{background:var(--neon)}.imwall [aria-current] small{color:var(--ice)}.imwall .odd{background:var(--goldbg)}.imwall .odd small{color:var(--ice)}
+.substage .imwall{--t:2.6;gap:calc(var(--u)*.7)}.substage .imwall.c2{--t:2.3}.substage .imwall.c3{--t:1.7}.substage .imwall li{padding:calc(var(--u)*var(--t)*.2) calc(var(--u)*1.2)}.substage .imwall small{font-size:calc(var(--u)*max(1.3,var(--t)*.6));line-height:1.2}.substage .imwall b{font-size:calc(var(--u)*var(--t));line-height:1.2}
+.imnow{display:grid;gap:calc(var(--u)*.6);justify-items:center;text-align:center;margin:auto 0}.imnow .huge{margin:0;font-size:calc(var(--u)*8)}.imnow:has(~.c2) .huge{font-size:calc(var(--u)*6)}.imnow:has(~.c3) .huge{font-size:calc(var(--u)*4.6)}.imnow .sub b{color:var(--ice)}

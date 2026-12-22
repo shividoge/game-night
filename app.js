@@ -4734,25 +4734,106 @@ const NightRules = {
   // 3, 2 and 1 for the top three, ties share the place. In a team game everyone on the winning side gets 3. People who shared a seat have the same `by`.
   points: (rows, team) => rows.map(({n, s, w}) => { const place = 1 + new Set(rows.filter(r => r.s > s).map(r => r.by ?? r.n)).size; return {n, p: s > 0 && (!team || place === 1) ? Math.max(0, 4 - place) : 0, w: NightRules.counts(w)}; }),
   // r is what a finished game reports: k names that one game, so a corrected result replaces the old one
-  add(night, g, r, at) {
+  add(night, g, r, at, x2 = false) { // x2: this game counts double
     const key = x => NightRules.key(x.n), best = [...r.rows].sort((a, b) => b.s - a.s), named = r.rows.filter(x => key(x) && best.find(y => key(y) === key(x)) === x); // one name scores once
     if (named.length < (r.team ? 1 : 2) || night.skip.includes(r.k)) return night;
     const rows = NightRules.points(named, r.team), old = night.gs.find(x => x.k === r.k);
     if (old) return JSON.stringify(old.rows) === JSON.stringify(rows) ? night : {...night, gs: night.gs.map(x => x === old ? {...x, rows} : x)};
     const keep = NightRules.stale(night, at) ? NightRules.next(night, at) : night;
-    return {...keep, gs: [...keep.gs, {k: r.k, g, rows, off: false}], end: false, aw: 0, at};
+    return {...keep, gs: [...keep.gs, {k: r.k, g, rows, off: false, x2}], end: false, aw: 0, at};
   },
+  losers(r) { const low = Math.min(...r.rows.map(x => x.s)); return r.rows.every(x => x.s === low) ? [] : r.rows.filter(x => x.s === low && NightRules.key(x.n)).map(x => x.n); }, // who gets the forfeit: nobody if everyone is level
   table(night) {
     const all = new Map();
-    for (const x of night.gs) if (!x.off) for (const {n, p} of x.rows) { const k = NightRules.key(n), t = all.get(k) || {n, pts: 0, by: []}; all.set(k, {n: t.n, pts: t.pts + p, by: p ? [...t.by, [x.g, p]] : t.by}); }
+    for (const x of night.gs) if (!x.off) for (const r of x.rows) { const n = r.n, p = r.p * (x.x2 ? 2 : 1), k = NightRules.key(n), t = all.get(k) || {n, pts: 0, by: []}; all.set(k, {n: t.n, pts: t.pts + p, by: p ? [...t.by, [x.g, p]] : t.by}); }
     const list = [...all.values()].sort((a, b) => b.pts - a.pts);
     return list.map(r => ({...r, place: 1 + list.filter(x => x.pts > r.pts).length, tied: list.some(x => x !== r && x.pts === r.pts)}));
   },
   sane(x) { // it may come back from storage or another window
     const arr = v => Array.isArray(v) ? v : [];
-    return {gs: arr(x?.gs).filter(g => g?.k && typeof g.g === "string").map(g => ({k: String(g.k), g: g.g, off: !!g.off, rows: arr(g.rows).filter(r => typeof r?.n === "string" && Number.isFinite(r.p)).map(({n, p, w}) => ({n, p, w: NightRules.counts(w)}))})), skip: arr(x?.skip).map(String), end: !!x?.end, aw: Number.isInteger(x?.aw) ? x.aw : 0, at: +x?.at || 0};
+    return {gs: arr(x?.gs).filter(g => g?.k && typeof g.g === "string").map(g => ({k: String(g.k), g: g.g, off: !!g.off, x2: !!g.x2, rows: arr(g.rows).filter(r => typeof r?.n === "string" && Number.isFinite(r.p)).map(({n, p, w}) => ({n, p, w: NightRules.counts(w)}))})), skip: arr(x?.skip).map(String), end: !!x?.end, aw: Number.isInteger(x?.aw) ? x.aw : 0, at: +x?.at || 0};
   }
 };
+/* ================= forfeits and background music ================= */
+// Silly, quick and safe: nothing with drink, touching strangers, phones or anything you'd need to buy.
+const DARES = [
+  "Sing the chorus of the last song you listened to",
+  "Talk like a pirate until the next game ends",
+  "Do your best impression of a famous person until someone guesses who",
+  "Give the winner a 20-second speech about how great they are",
+  "Do ten star jumps while counting backwards",
+  "Walk across the room like a model on a runway",
+  "Tell a joke. If nobody laughs, tell another",
+  "Say the alphabet backwards as far as you can",
+  "Dance with no music for 15 seconds",
+  "Call the winner \"Your Majesty\" until the next game ends",
+  "Act out a film until someone guesses it",
+  "Commentate on the room like a nature documentary for 20 seconds",
+  "Balance on one leg for 20 seconds, eyes on the ceiling",
+  "Sell the room a holiday to your own bedroom",
+  "Make up a poem about the person on your left",
+  "Hum a song until someone guesses it",
+  "Show off your worst dance move",
+  "Do an impression of an animal the winner picks",
+  "Laugh like a villain, and mean it",
+  "Get someone else a snack or a glass of water",
+  "Say something nice about everyone in the room",
+  "Speak only in questions for one minute",
+  "Do a slow-motion replay of how you lost",
+  "Tell everyone your most embarrassing harmless story",
+  "Pretend to be a waiter and take the room's order",
+  "Try to sell the nearest object to the room",
+  "Give a weather forecast for this room",
+  "Keep a straight face for 30 seconds while everyone tries to break it",
+  "Speak in rhyme until the next game starts",
+  "Do your best robot for 20 seconds",
+  "Explain the rules of a sport you don't understand",
+  "Whisper everything until the next game ends",
+  "Say a tongue twister three times, fast",
+  "Do your best news reader and report on tonight so far",
+  "Moonwalk, or give it a good try",
+  "Name ten fruits in ten seconds",
+  "Sing happy birthday to the winner, whatever day it is",
+  "Give yourself a wrestling name and an entrance to match",
+  "Apologise to the winner like a politician",
+  "Pretend to be a statue until someone makes you laugh",
+  "Describe your day like a film trailer",
+  "Clap for the winner every time they speak, until the next game starts"
+];
+const pickDare = (list, used) => { // nothing comes back until the list has run out, and never twice in a row
+  const left = list.filter(d => !used.includes(d)), rest = left.length ? left : list.filter(d => d !== used.at(-1)), from = rest.length ? rest : list, text = from[Math.floor(Math.random() * from.length)];
+  return {text, used: [...(left.length ? used : []), text]};
+};
+// One quiet loop per game, all in C so it sits under the other sounds. prog is a chord a bar; bass and arp are eight steps, and arp digits pick a note of the chord.
+const TUNES = {
+  home: {bpm: 92, prog: [0, 5, 3, 4], bass: "x...x.x.", arp: "..2..1.3", wave: "triangle", len: .5},
+  ll: {bpm: 104, prog: [5, 5, 3, 4], bass: "x.xx.xx.", arp: "0.0.2.0.", wave: "square", len: .12},
+  links: {bpm: 80, prog: [0, 4, 5, 3], bass: "x.......", arp: "0.1.2.3.", wave: "triangle", len: .7},
+  hive: {bpm: 116, prog: [0, 3, 0, 4], bass: "x.x.x.x.", arp: ".2.2.3.1", wave: "triangle", len: .16},
+  sub: {bpm: 66, prog: [5, 3, 5, 4], bass: "x...x...", arp: "0..2..1.", wave: "sine", len: 1.4},
+  bp: {bpm: 100, prog: [0, 1, 4, 0], bass: "x..x..x.", arp: "..1.2...", wave: "triangle", len: .2},
+  wb: {bpm: 84, prog: [5, 1, 4, 0], bass: "x...x..x", arp: ".0.1.2.1", wave: "sine", len: .4},
+  ha: {bpm: 126, prog: [0, 5, 1, 4], bass: "x.x.x.x.", arp: ".1.2.1.3", wave: "square", len: .08},
+  sk: {bpm: 76, prog: [3, 0, 3, 4], bass: "x.....x.", arp: "0.2.3.2.", wave: "sine", len: .8},
+  ww: {bpm: 96, prog: [0, 5, 0, 5], bass: "x..x.x..", arp: "..2...1.", wave: "triangle", len: .3},
+  pc: {bpm: 110, prog: [0, 0, 3, 4], bass: "x...x...", arp: "0123.21.", wave: "triangle", len: .14},
+  ol: {bpm: 72, prog: [5, 4, 3, 4], bass: "x.....x.", arp: "...2...1", wave: "triangle", len: .9},
+  im: {bpm: 88, prog: [5, 5, 1, 4], bass: "x.x...x.", arp: "...0.1..", wave: "sine", len: .25}
+};
+const notesAt = (t, i) => {
+  const s = i % 8, root = t.prog[Math.floor(i / 8) % 4], out = [], hz = (d, oct) => 65.41 * 2 ** (oct + Math.floor(d / 7) + [0, 2, 4, 5, 7, 9, 11][d % 7] / 12);
+  if (t.bass[s] === "x") out.push({f: hz(root, 0), type: "triangle", dur: .4, g: .06, wet: .1});
+  if (t.arp[s] !== ".") out.push({f: hz(root + [0, 2, 4, 7][t.arp[s]], 2), type: t.wave, dur: t.len, g: t.wave === "square" ? .01 : .025, wet: .4});
+  return out;
+};
+const Music = (() => {
+  let key = null, i = 0, next = 0;
+  return {tick(k) { // called ten times a second: keeps the next third of a second lined up, so stopping is almost instant
+    if (!k || !AU.on || AU.ctx?.state !== "running") { key = null; return; }
+    const at = AU.ctx.currentTime, t = TUNES[k]; if (k !== key) { key = k; i = 0; next = at + .2; } if (next < at) next = at;
+    for (; next < at + .35; next += 30 / t.bpm) { for (const n of notesAt(t, i)) tone({...n, at: next - at}); i++; }
+  }};
+})();
 /* ================= phone link: players' phones talk to the host through free public relays (MQTT over WebSocket).
    The join link carries the host's public key. Each phone makes its own key pair, so every phone has a private
    channel with the host: the relay and the other phones see only scrambled bytes. ================= */
@@ -4866,6 +4947,17 @@ const PartyRules = {
   unpack(code) { if (typeof code !== "string" || code.length > PartyRules.MAX || !/^([\w-]{3})+(\.([\w-]{3})+)*$/.test(code)) return null;
     return code.split(".").map(s => s.match(/.{3}/g).map(c => { const n = [...c].reduce((a, ch) => a * 64 + PartyRules.ABC.indexOf(ch), 0); return [n >> 9, n & 511]; })); },
   path: code => (PartyRules.unpack(code) || []).map(s => s.length === 1 ? `M${s[0].join(" ")}h.1` : s.map((p, i) => (i ? "L" : "M") + p.join(" ")).join("")).join("")
+};
+const ImpostorRules = {
+  // Everyone in a random order. Five or fewer go round twice. The impostor may have to start, or the first person would always be innocent.
+  order(ids, rnd) { const out = [], rest = [...ids]; while (rest.length) out.push(rest.splice(Math.floor(rnd() * rest.length), 1)[0]); return ids.length < 6 ? [...out, ...out] : out; },
+  // word is null for the impostor, who must not find out from an error that they've guessed it
+  clue(raw, said, word) {
+    const text = String(raw ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 20).trim(), key = s => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), c = key(text), same = w => c === w || c === w + "s" || c + "s" === w;
+    if (!c) return {why: "Type a word."}; if (/\s/.test(text)) return {why: "One word only."};
+    if (word && [word.replace(/ /g, ""), ...word.split(" ")].some(w => same(key(w)))) return {why: "You can't say the word itself."};
+    return said.some(x => key(x.text) === c) ? {why: "Someone already said that."} : {text};
+  }
 };
 /* ================= everyone's own phone (GitHub version only): the host keeps the roster and sends each phone one
    small "card" saying what to show; the phone sends back one action at a time ================= */
@@ -5129,6 +5221,11 @@ const HOW = (() => {
       {h: "Two truths and one lie", p: "Write two true things about yourself and one you made up.", say: "Pick truths that sound fake and a lie that sounds boring. Nobody sees which is which.", v: row(stack(box("I've met a prime minister"), box("I can't whistle"), box("I have a twin", "on")))},
       {h: "Spot the lie", p: "One person reads out all three. Ask them anything, then vote on your phone.", say: "When it's your turn, read all three out in the same voice. Everyone else, ask questions and watch their face.", v: row(tel("Which is the lie?", "I have a twin"))},
       {h: "Fool them or find them", p: "2 points for spotting a lie. 1 point for each person your own lie fools.", say: "So it pays to be a good liar and a good detective.", v: row(box("Spotted it · +2", "on"), box("Fooled 3 · +3", "gold"))}
+    ],
+    im: [
+      {h: "Everyone gets a secret word", p: "It's on your phone. One of you is the impostor and only gets the category.", say: "Look at your phone and don't show anyone. Almost all of you have the same word. One of you has no idea what it is.", v: row(tel("The word is", "Pizza"), tel("The word is", "Pizza"), tel("You're the", "impostor"))},
+      {h: "Give a one-word clue", p: "Take turns. Prove you know the word without giving it away.", say: "Too obvious and the impostor works it out. Too vague and everyone thinks it's you. You can't repeat a clue or say the word.", v: row(box("Cheesy", "on"), box("Round", "on"), box("Tasty?", "gold"))},
+      {h: "Find the impostor", p: "Argue, then vote. 2 points for finding them. The impostor gets 1 for each person they fool.", say: "Ask people to explain their clue. If you're the impostor, act normal and blame somebody else.", v: row(box("Found them \u00b7 +2", "on"), box("Fooled 3 \u00b7 +3", "gold"))}
     ],
     bp: [
       {h: "Every answer is a number", p: "Nobody expects you to know it. Type your best guess on your phone.", say: "You won't know most of these, and that's the point. Just get as close as you can.", v: row(tel("Keys on a piano?", "90"))},
@@ -5583,6 +5680,7 @@ function partyGame(o) {
   G.top = () => [...G.S.players].sort((a, b) => b.score - a.score);
   G.begin = first => { if (G.S.players.length < least) return toast(`${o.title} needs at least three players.`); if (!G.ready()) return toast("Still loading. Try again in a second."); G.newGame(); first(); };
   G.finish = res => { const S = G.S; S.res = res; for (const p of S.players) p.score += res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); };
+  G.oddOne = () => { const {odd, votes} = G.S; for (const [v, t] of Object.entries(votes)) if (t === odd) G.credit(v, "eye"); else if (v !== odd) G.credit(odd, "liar"); G.finish(PartyRules.sketch(odd, votes)); }; // Odd Sketch and Impostor: who found the odd one out
   G.next = again => { const S = G.S; if (S.round >= S.rounds) { S.phase = "over"; S.endsAt = 0; return G.commit(); } S.round++; again(); };
   G.lobbyHost = about => { const S = G.S, ok = S.players.length >= least; return G.frame(ok ? `When everyone's in, click <b>Start ${o.title}</b>.` : "Players go to the player link on their phones and type the code on the TV. You need at least three.", `<h3>${o.title}</h3><p class="note">${about}</p>${G.settings()}<button class="big-cta" data-rg="start" ${ok ? "" : "disabled"}>${ok ? `Start ${o.title}` : "Needs three players"}</button>`, `<h3>Players <small>${S.players.length} joined</small></h3>${G.players()}`); };
   G.overHost = () => G.frame(`<b>${esc(G.top()[0]?.name || "")}</b> wins. Play again, or pick another game.`, `<h3>${esc(G.top()[0]?.name || "")} wins</h3><button class="big-cta" data-rg="start">Play again</button>`, G.board());
@@ -5637,24 +5735,24 @@ window.SK = (() => {
   function ask() { const S = G.S, r = G.draw(), f = Math.random() < .5 ? 0 : 1; Object.assign(S, {same: {text: r[f]}, diff: {text: r[1 - f]}, odd: S.players[Math.floor(Math.random() * S.players.length)].id, draws: {}, order: [], votes: {}, res: null, phase: "draw"}); G.timer(S.sec); G.commit(); }
   function go() { const S = G.S;
     if (S.phase === "draw") { S.order = Object.keys(S.draws).filter(G.P).sort(() => Math.random() - .5); if (S.order.length < 3 || !S.order.includes(S.odd)) return G.finish({}); S.phase = "vote"; G.timer(VOTE_TIME); return G.commit(); }
-    if (S.phase === "vote") { for (const [v, t] of Object.entries(S.votes)) if (t === S.odd) G.credit(v, "eye"); else if (v !== S.odd) G.credit(S.odd, "liar"); G.finish(R.sketch(S.odd, S.votes)); } }
+    if (S.phase === "vote") G.oddOne(); }
   // the grid shape that gives the biggest drawings, in TV units (the screen is about 100 by 56)
   const gridTV = n => { let best = [1, 0]; for (let c = 1; c <= n; c++) { const s = Math.min(90 / c - 1.5, 36 / Math.ceil(n / c) - 5); if (s > best[1]) best = [c, s]; } return `--c:${best[0]};--s:${best[1].toFixed(2)}`; };
   const pic = (id, cap, cls = "") => `<figure class="${cls}"><svg viewBox="-12 -12 536 536" role="img" aria-label="Drawing by ${esc(G.nm(id))}"><path d="${R.path(G.S.draws[id])}"/></svg><figcaption>${esc(G.nm(id))}${cap ? `<small>${cap}</small>` : ""}</figcaption></figure>`;
   const picked = id => { const n = Object.values(G.S.votes).filter(v => v === id).length; return `${n} vote${n === 1 ? "" : "s"}`; };
   const briefs = () => `Everyone drew <b class="lit-cyan">${esc(G.S.same.text)}</b>. <b class="lit-gold">${esc(G.nm(G.S.odd))}</b> got <b class="lit-gold">${esc(G.S.diff.text)}</b>.`;
-  const void_ = () => `Not enough drawings to vote on this time.`;
+  const spoiled = () => `Not enough drawings to vote on this time.`;
   function host() { const S = G.S;
     if (S.phase === "lobby") return G.lobbyHost("Everyone draws the same thing on their phone, except one person who secretly got something slightly different. Nobody is told who, not even them. Vote for the odd one: 2 points for spotting them, and they get 1 for every player they fool.");
     if (S.phase === "draw") return G.frame("Tell everyone to draw what's on their phone and keep it secret.", `<div class="qcard"><p class="q">Everyone is drawing</p><p class="a"><span>Only you can see this</span><b>${esc(S.same.text)}, and one ${esc(S.diff.text)}</b></p></div>${G.dots(Object.keys(S.draws))}<button class="big-cta" data-rg="go">Show the drawings</button>`, G.board());
     if (S.phase === "vote") return G.frame("Ask each artist to explain their drawing without naming it. Then everyone votes for the odd one.", `<h3>Who got something different?</h3><div class="skgrid">${S.order.map(id => pic(id)).join("")}</div>${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="go">Show the answer</button>`, G.board());
-    if (S.phase === "reveal") return G.frame("Read out who was the odd one, then go on.", `<h3>${S.order.length < 3 || !S.order.includes(S.odd) ? void_() : briefs()}</h3>${G.nextBtn()}`, G.board(S.res));
+    if (S.phase === "reveal") return G.frame("Read out who was the odd one, then go on.", `<h3>${S.order.length < 3 || !S.order.includes(S.odd) ? spoiled() : briefs()}</h3>${G.nextBtn()}`, G.board(S.res));
     return G.overHost(); }
   function tv() { const S = G.S, wall = rev => `<div class="skwall" style="${gridTV(S.order.length)}">${S.order.map(id => pic(id, rev ? picked(id) : "", rev && id === S.odd ? "odd" : "")).join("")}</div>`;
     if (S.phase === "lobby") return G.lobbyTV("Odd", "Sketch", "Join on your phone");
     if (S.phase === "draw") return G.tvFrame(`<div class="hero"><div class="huge">Draw it</div><div class="sub">Look at your phone and keep it secret. One of you got something different, and you won't know if it's you.</div></div>`, G.head(Object.keys(S.draws)));
     if (S.phase === "vote") return G.tvFrame(`${wall()}<div class="sub center">Who got something different? Vote on your phone</div>`, G.head(Object.keys(S.votes)));
-    if (S.phase === "reveal") return G.tvFrame(S.order.length < 3 || !S.order.includes(S.odd) ? `<div class="subq">${void_()}</div>` : `${wall(true)}<div class="sub center">${briefs()}</div>`, G.head());
+    if (S.phase === "reveal") return G.tvFrame(S.order.length < 3 || !S.order.includes(S.odd) ? `<div class="subq">${spoiled()}</div>` : `${wall(true)}<div class="sub center">${briefs()}</div>`, G.head());
     return G.overTV("Sharpest eye in the room"); }
   return {...G.api,
     card(id) { const S = G.S;
@@ -5776,6 +5874,45 @@ window.OL = (() => {
       if (S.phase === "vote" && id !== S.who && S.votes[id] == null) { if (!Number.isInteger(m.pick) || !S.opts[m.pick]) return; S.votes[id] = m.pick; S.players.every(p => p.id === S.who || S.votes[p.id] != null) ? go() : G.commit(); } }
   };
 })();
+window.IM = (() => {
+  const R = ImpostorRules, TALK_TIME = 60; // time to argue as well as vote
+  const G = partyGame({slot: "im", title: "Impostor", data: "impostor.json", fresh: k => ({sec: k?.sec || 30, rounds: k?.rounds || 5, word: {text: "", cat: ""}, odd: null, order: [], step: 0, clues: [], nope: null, votes: {}, res: null}), turn: S => S.phase === "clue" ? {m: {}, ids: [S.order[S.step]], fix: false} : S.phase === "vote" && {m: S.votes, ids: dealt()},
+    onTick: () => { const S = G.S; if (S.phase === "clue" && (now() > S.endsAt + 800 || !G.P(S.order[S.step]))) say(""); if (S.phase === "vote" && now() > S.endsAt + 800) go(); },
+    phases: {host, tv, act(a, b) { if (a === "start") G.begin(ask); if (a === "skip" && G.S.phase === "clue" && b.dataset.k === G.S.k) say(""); if (a === "go") go(); if (a === "next") G.next(ask); }}});
+  const dealt = () => [...new Set(G.S.order)]; // who was in the room when the words went out
+  function ask() { const S = G.S, [text, cat] = G.draw(), ids = S.players.map(p => p.id), odd = ids[Math.floor(Math.random() * ids.length)]; Object.assign(S, {word: {text, cat}, odd, order: R.order(ids, Math.random), step: 0, clues: [], nope: null, votes: {}, res: null, phase: "clue"}); G.timer(S.sec); G.commit(); }
+  function say(text) { const S = G.S; S.clues.push({id: S.order[S.step], text}); S.nope = null; do S.step++; while (S.step < S.order.length && !G.P(S.order[S.step]));
+    if (S.step < S.order.length) G.timer(S.sec); else if (spoiled()) return G.finish({}); else { S.phase = "vote"; G.timer(TALK_TIME); } G.commit(); }
+  const spoiled = () => !G.P(G.S.odd) || dealt().filter(G.P).length < 3;
+  function go() { const S = G.S; if (S.phase !== "vote") return; spoiled() ? G.finish({}) : G.oddOne(); }
+  const wall = rev => { const S = G.S, ids = dealt().filter(G.P); return `<ol class="imwall ${crowd(ids.length)}">${ids.map(id => { const c = S.clues.filter(x => x.id === id), n = Object.values(S.votes).filter(v => v === id).length; return `<li ${S.phase === "clue" && id === S.order[S.step] ? `aria-current="true"` : ""} class="${rev && id === S.odd ? "odd" : ""}"><small>${esc(G.nm(id))}${rev ? ` · ${n} vote${n === 1 ? "" : "s"}` : ""}</small><b>${c.map(x => esc(x.text) || "no clue").join(", ") || "&nbsp;"}</b></li>`; }).join("")}</ol>`; };
+  const truth = () => spoiled() ? `Someone left, so this round doesn't count. The word was <b>${esc(G.S.word.text)}</b>.` : `<b>${esc(G.nm(G.S.odd))}</b> was the impostor. The word was <b>${esc(G.S.word.text)}</b>.`;
+  function host() { const S = G.S, who = esc(G.nm(S.order[S.step]));
+    if (S.phase === "lobby") return G.lobbyHost("Everyone gets the same secret word, except one person who only gets the category. Take turns typing a one-word clue, then vote for the impostor. 2 points for finding them, and they get 1 for everyone they fool. You can play too: nothing secret shows on this screen.");
+    if (S.phase === "clue") return G.frame(`Ask <b>${who}</b> for one word. They type it on their phone.`, `<h3>${who}'s clue</h3><p class="note">Category: ${esc(S.word.cat)}</p>${wall()}<button class="ghost-cta" data-rg="skip" data-k="${S.k}">Skip ${who}</button>`, G.board());
+    if (S.phase === "vote") return G.frame("Let everyone argue about who sounded unsure. Then they vote on their phones.", `<h3>Who is the impostor?</h3>${wall()}${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="go">Show the answer</button>`, G.board());
+    if (S.phase === "reveal") return G.frame("Read it out, then go on.", `<h3>${truth()}</h3>${wall(true)}${G.nextBtn()}`, G.board(S.res));
+    return G.overHost(); }
+  function tv() { const S = G.S;
+    if (S.phase === "lobby") return G.lobbyTV("Impos", "tor", "Join on your phone");
+    if (S.phase === "clue") return G.tvFrame(`<div class="imnow"><div class="huge">${esc(G.nm(S.order[S.step]))}</div><div class="sub">One word about the secret. Category: <b>${esc(S.word.cat)}</b></div></div>${wall()}`, G.head());
+    if (S.phase === "vote") return G.tvFrame(`<div class="imnow"><div class="huge">Who's faking?</div><div class="sub">Talk it over, then vote on your phone</div></div>${wall()}`, G.head(Object.keys(S.votes)));
+    if (S.phase === "reveal") return G.tvFrame(`<div class="imnow">${spoiled() ? `<div class="sub">${truth()}</div>` : `<div class="huge">${esc(G.nm(S.odd))}</div><div class="sub">was the impostor. The word was <b>${esc(S.word.text)}</b></div>`}</div>${wall(true)}`, G.head());
+    return G.overTV("Hardest to fool"); }
+  return {...G.api,
+    card(id) { const S = G.S, odd = id === S.odd, inn = S.order.includes(id);
+      if (S.phase === "lobby") return G.wait("You're in", "Impostor starts soon.");
+      if (S.phase === "over") return G.wait("Game over", "Look at the TV.");
+      if (!inn) return G.wait("You're in the next round", "This one had already started.");
+      const h = odd ? "You're the impostor" : `The word is ${S.word.text}`;
+      if (S.phase === "clue") return id === S.order[S.step] ? {t: "text", k: S.k, h, p: `${S.nope?.id === id ? S.nope.text + " " : ""}${odd ? `The category is ${S.word.cat}. Type one word that sounds like you know the secret.` : "Your turn. Type one word about it, but don't make it easy for the impostor."}`, max: 20, left: G.left()} : G.wait(h, odd ? `The category is ${S.word.cat}. Watch the clues and blend in.` : "Keep it secret. You'll be asked for a one-word clue.");
+      if (S.phase === "vote") return {t: "choose", k: S.k, h: "Who is the impostor?", p: odd ? "It's you. Vote for someone else so nobody notices." : `The word is ${S.word.text}.`, opts: dealt().map((a, i) => [String(i), a]).filter(o => o[1] !== id && G.P(o[1])).map(([i, a]) => [i, G.nm(a)]), done: S.votes[id] != null, left: G.left()};
+      return spoiled() ? G.wait("No points this time", "Someone left in the middle.") : G.ptsCard(id, odd ? "You were the impostor" : `It was ${G.nm(S.odd)}`); },
+    input(id, m) { const S = G.S; if (G.view !== "host" || m.k !== S.k || !G.P(id)) return;
+      if (S.phase === "clue" && id === S.order[S.step] && typeof m.text === "string") { const c = R.clue(m.text, S.clues, id === S.odd ? null : S.word.text); if (c.text) return say(c.text); S.nope = {id, text: c.why}; S.k = uid(); return G.commit(); } // a new key puts the box back on their phone
+      if (S.phase === "vote" && S.order.includes(id) && S.votes[id] == null) { const a = Number.isInteger(m.pick) && dealt()[m.pick]; if (!a || a === id || !G.P(a)) return; S.votes[id] = a; dealt().filter(G.P).every(x => S.votes[x] != null) ? go() : G.commit(); } }
+  };
+})();
 /* ================= the shell: picks the view, the game, and runs the countdown ================= */
 const GAMES = {
   ll: {name: "Loosest Link", mod: () => window.LL, how: "A quiz with a chain of points. Vote someone out each round.", who: "4 to 15 players, or two teams", phones: "One phone, passed around to vote"},
@@ -5789,6 +5926,7 @@ if (window.SK) GAMES.sk = {name: "Odd Sketch", mod: () => window.SK, how: "Every
 if (window.WW) GAMES.ww = {name: "Who Would", mod: () => window.WW, how: "Pick the friend most likely to do it. Match the room to score.", who: "3 to 24 players", phones: "Everyone votes on their own phone"};
 if (window.PC) GAMES.pc = {name: "Broken Pencil", mod: () => window.PC, how: "Draw it, describe it, draw the description. See what is left at the end.", who: "3 to 24 players", phones: "Everyone draws on their own phone"};
 if (window.OL) GAMES.ol = {name: "One Lie", mod: () => window.OL, how: "Two true things about you and one lie. Can the room tell?", who: "3 to 24 players", phones: "Everyone writes on their own phone"};
+if (window.IM) GAMES.im = {name: "Impostor", mod: () => window.IM, how: "Everyone knows the secret word except one of you. Give one-word clues and work out who is faking.", who: "3 to 24 players", phones: "Everyone gets their word on their own phone"};
 if (window.WB) GAMES.wb = {name: "Word Bluff", mod: () => window.WB, how: "Write a fake meaning for a rare real word. Fool your friends, find the real one.", who: "2 to 24 players", phones: "Everyone writes and votes on their own phone"};
 if (window.Phones) { GAMES.ll.phones = "Everyone votes on their own phone"; GAMES.sub.phones = "Everyone answers on their own phone"; }
 // A small emblem for each game, drawn in its own colour.
@@ -5800,6 +5938,7 @@ const ART = {
   bp: `<svg viewBox="0 0 160 64"><path d="M20 40h120" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/><path d="M52 40v-10M104 40v-10M124 40v-10" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/><path d="M84 46V18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="84" cy="14" r="7" fill="currentColor"/></svg>`,
   pc: `<svg viewBox="0 0 160 64"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M22 26h44l6 6-8 6 6 6H22zM22 26l-10 9 10 9"/><path d="M88 20h40v18H88l6-6-8-6zM128 20h10v18h-10"/></g><path d="M30 56q8-8 16 0t16 0 16 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/></svg>`,
   ol: `<svg viewBox="0 0 160 64">${[0, 1, 2].map(i => `<rect x="30" y="${8 + i * 18}" width="100" height="12" rx="2" fill="currentColor" opacity="${i === 1 ? 1 : .35}"/>`).join("")}<path d="M112 26l10 12M122 26l-10 12" stroke="#101010" stroke-width="3.5" stroke-linecap="round"/></svg>`,
+  im: `<svg viewBox="0 0 160 64">${[[44, .4], [80, 1], [116, .4]].map(([x, o]) => `<circle cx="${x}" cy="32" r="${o === 1 ? 22 : 14}" fill="currentColor" opacity="${o}"/>`).join("")}<path d="M60 26h40l-3 10q-9 5-15-3h-4q-6 8-15 3z" fill="#141415"/><circle cx="71" cy="31" r="3" fill="#fff"/><circle cx="89" cy="31" r="3" fill="#fff"/></svg>`,
   ha: `<svg viewBox="0 0 160 64"><circle cx="80" cy="32" r="24" fill="currentColor"/><path d="M68 25q3-4 6 0M86 25q3-4 6 0" fill="none" stroke="#141415" stroke-width="3.5" stroke-linecap="round"/><path d="M66 34h28a14 14 0 0 1-28 0z" fill="#141415"/></svg>`,
   sk: `<svg viewBox="0 0 160 64">${[34, 66, 98].map((x, i) => `<rect x="${x}" y="${i === 2 ? 8 : 14}" width="28" height="36" rx="4" fill="currentColor" opacity="${i === 2 ? 1 : .4}"/><path d="${i === 2 ? `M${x + 7} 32l7-12 7 12z` : `M${x + 7} 32a7 7 0 1 0 14 0a7 7 0 1 0-14 0`}" fill="none" stroke="#141415" stroke-width="3" stroke-linejoin="round"/>`).join("")}</svg>`,
   ww: `<svg viewBox="0 0 160 64">${[[48, .4], [80, 1], [112, .4]].map(([x, o]) => `<g fill="currentColor" opacity="${o}"><circle cx="${x}" cy="24" r="9"/><path d="M${x - 15} 54a15 15 0 0 1 30 0z"/></g>`).join("")}</svg>`,
@@ -5808,16 +5947,44 @@ const ART = {
 window.Hub = (() => {
   const app = $("#app-hub"), LS_PTR = "party-ptr", VIEWS = ["host", "screen", "booth"];
   const url = SITE(); // a copy of this app changes only this link
-  let view = "", ptr = {g: null, rev: 0, ...lsGet(LS_PTR)}, cur = null, ref = null, ready = false, dbP = null, home = true, bc = null, lastAward;
+  // the host's choices travel with ptr too: double points next, forfeits on, music off, and the forfeit being dealt with
+  const picks = x => ({x2: !!x?.x2, dares: !!x?.dares, quiet: !!x?.quiet, dare: Array.isArray(x?.dare?.names) ? {k: String(x.dare.k), g: GAMES[x.dare.g] ? x.dare.g : "", names: x.dare.names.map(String), text: String(x.dare.text), on: !!x.dare.on, done: !!x.dare.done} : null});
+  let view = "", ptr = {g: null, rev: 0, ...lsGet(LS_PTR), ...picks(lsGet(LS_PTR))}, cur = null, ref = null, ready = false, dbP = null, home = true, bc = null, lastAward;
   try { bc = new BroadcastChannel("party-hub"); } catch {}
   const db = () => dbP ||= (async () => { try { const u = await window.claude?.use?.("user"); return u && await u.isOwner() ? await window.claude.use("db") : null; } catch { return null; } })(); // only the owner has saved data; everyone else plays in their own browser
   function save() { ptr.rev = (ptr.rev || 0) + 1; lsSet(LS_PTR, ptr); try { bc?.postMessage({ptr}); } catch {} ref?.set({...ptr}).catch(e => console.warn(e)); }
   ptr.night &&= NightRules.sane(ptr.night);
   /* the night's leaderboard: it travels with ptr, so the TV gets it the same way it gets the game */
   const night = () => ptr.night || NightRules.blank(0), result = k => GAMES[k].mod().result?.();
-  const newNight = () => { ptr.night = NightRules.next(night(), now(), Object.keys(GAMES).map(k => result(k)?.k).filter(Boolean)); }; // games already finished belong to the last night
+  const newNight = () => { ptr.dare = null; ptr.x2 = false; ptr.night = NightRules.next(night(), now(), Object.keys(GAMES).map(k => result(k)?.k).filter(Boolean)); }; // games already finished belong to the last night
   const checkNight = () => { if (!ptr.night || NightRules.stale(ptr.night, now())) newNight(); };
-  function tally() { const g = game(), r = view === "host" && cur && result(g); if (!r) return; const old = night(), n = NightRules.add(old, g, r, now()); if (n !== old) { ptr.night = n; save(); } }
+  function tally() { const g = game(), r = view === "host" && cur && result(g); if (!r) return; const old = night(), n = NightRules.add(old, g, r, now(), ptr.x2); if (n === old) return;
+    const fresh = !old.gs.some(x => x.k === r.k), who = NightRules.losers(r); ptr.night = n; if (fresh) ptr.x2 = false;
+    if (fresh ? ptr.dares : ptr.dare?.k === r.k) { if (fresh || String(who) !== String(ptr.dare.names)) ptr.dare = {k: r.k, g, names: who, text: fresh ? newDare() : ptr.dare.text, on: false, done: !who.length}; } // a corrected result can move it to someone else, even after the host has dealt with it
+    save(); dareSync(); }
+  /* forfeits: the host's screen offers one when a game ends, and the host decides when the TV shows it */
+  const strs = v => Array.isArray(v) ? v.filter(x => typeof x === "string" && x) : [], dares = () => { const s = lsGet("gn-dares"); return {list: strs(s?.list), used: strs(s?.used)}; };
+  const newDare = () => { const s = dares(), p = pickDare(s.list.length ? s.list : DARES, s.used); lsSet("gn-dares", {...s, used: p.used}); return p.text; };
+  const dareDlg = document.createElement("dialog"); dareDlg.id = "daredlg"; dareDlg.setAttribute("aria-labelledby", "dare-h"); document.body.append(dareDlg);
+  function dareSync() {
+    const d = ptr.dare?.done ? null : ptr.dare, last = d?.names.length > 5 ? "Everyone in last place" : names(d?.names || []);
+    if (view === "host") {
+      if (!d) { if (dareDlg.open) dareDlg.close(); return; }
+      const seen = !!tv(), ask = !d.on && seen, was = document.activeElement?.dataset?.dare; dareDlg.dataset.g = d.g; dareDlg.dataset.tv = seen;
+      dareDlg.innerHTML = `<h2 id="dare-h">Forfeit: ${esc(last)}</h2><p class="note">Last in ${GAMES[d.g]?.name || "that game"}. ${d.on ? "It's on the TV." : ask ? "Only you can see this so far." : "No TV window is open, so read it out."}</p><p class="daretext" id="daretext">${esc(d.text)}</p>${ask ? `<button class="big-cta" data-dare="on" aria-describedby="daretext">Show it on the TV</button>` : `<button class="big-cta" data-dare="done" aria-describedby="daretext">Done</button>`}<button class="ghost-cta" data-dare="new" aria-describedby="daretext">Different forfeit</button>${ask ? `<button class="ghost-cta" data-dare="done">Skip it</button>` : ""}`;
+      if (!dareDlg.open) dareDlg.showModal(); (was === "new" && dareDlg.querySelector("[data-dare=new]") || dareDlg.querySelector(".big-cta")).focus(); // swapping it must not put the next Enter on "Show it"
+    } else if (view === "screen") {
+      let e = $("#daretv"); if (!d?.on) return e?.remove(); const s = last, html = `<div class="naward" data-c="${d.g}"><h2>Forfeit</h2><div class="hero"><div class="huge" style="${fit(s, 12, 110)}">${esc(s)}</div><div class="daretext">${esc(d.text)}</div></div></div>`;
+      if (!e) { e = document.createElement("div"); e.id = "daretv"; document.body.append(e); if (AU.on) SFX.sting(); } if (e.dataset.h !== html) { e.dataset.h = html; e.innerHTML = html; }
+    }
+  }
+  dareDlg.addEventListener("click", e => { const a = e.target.closest("button")?.dataset.dare; if (!a || !ptr.dare) return; ptr.dare = a === "done" ? {...ptr.dare, done: true} : a === "on" ? {...ptr.dare, on: true} : {...ptr.dare, text: newDare()}; save(); dareSync(); });
+  dareDlg.addEventListener("cancel", e => { e.preventDefault(); ptr.dare = {...ptr.dare, done: true}; save(); dareSync(); });
+  const fit = (s, max, wide) => `font-size:calc(var(--u)*${Math.max(5, Math.min(max, wide / Math.max(9, s.length))).toFixed(1)})`; // a longer name gets smaller type
+  function extras() { const {list} = dares();
+    return `<section class="extras"><h2 class="pickh">Extras</h2><label class="tog"><input type="checkbox" data-pick="x2" ${ptr.x2 ? "checked" : ""}><span><b>Next game counts double</b><small>Good for the last game. First place gets 6 points, second 4 and third 2. It turns itself off after one game.</small></span></label><label class="tog"><input type="checkbox" data-pick="dares" ${ptr.dares ? "checked" : ""}><span><b>Forfeits</b><small>Last place in each game gets a silly dare. You see it first, then put it on the TV.</small></span></label><details class="adv"><summary>Edit the forfeits</summary><label class="note" for="darelist">One on each line. Clear the box to get the original list back.</label><textarea class="fld" id="darelist" rows="10">${esc((list.length ? list : DARES).join("\n"))}</textarea></details></section>`; }
+  /* music: the TV plays it, or this laptop when no TV window is making sound */
+  function musicBtn() { let b = $("#musicbtn"); if (view !== "host") return; if (!b) { b = document.createElement("button"); b.id = "musicbtn"; b.className = "tbtn"; b.onclick = () => { ptr.quiet = !ptr.quiet; save(); musicBtn(); }; document.body.append(b); } b.textContent = ptr.quiet ? "Music is off" : "Music is on"; b.setAttribute("aria-label", ptr.quiet ? "Music is off. Turn it on" : "Music is on. Turn it off"); }
   const names = rows => rows.length > 5 ? `${rows.length} players` : rows.map(r => r.n ?? r).join(rows.length > 2 ? ", " : " and "), leaders = t => t.filter(r => r.place === 1 && r.pts);
   const points = n => `${n} point${n === 1 ? "" : "s"}`;
   function nightBoard(max = 24) { // each block is one game's points, in that game's colour
@@ -5829,13 +5996,13 @@ window.Hub = (() => {
   const showing = () => { const n = night(); return n.end ? null : NightRules.awards(n)[n.aw - 1] || null; }; // the award on the TV right now
   function nightHost() {
     const n = night(), win = leaders(NightRules.table(n)), aws = NightRules.awards(n), on = showing(), said = on ? `aria-describedby="onair"` : ""; /* focus lands here, so a screen reader hears the award */ if (!n.gs.length) return `<section class="night"><h2 class="pickh" tabindex="-1">Tonight's leaderboard</h2><p class="note">Every game you finish adds to one score for the night, so there's a winner at the end. ${RULE} Players keep their points by using the same name in every game.</p></section>`;
-    return `<section class="night"><h2 class="pickh">${n.end && win.length ? `${esc(names(win))} win${win.length > 1 ? "" : "s"} the night` : "Tonight's leaderboard"}</h2><div class="nightgrid"><div>${nightBoard(30)}${n.end && aws.length ? `<h3 class="awh">Awards</h3><ul class="awlist">${aws.map(x => `<li><i data-c="${x.g}"></i><span><b>${x.title}: ${esc(names(x.names))}</b><small>${x.text}</small></span></li>`).join("")}</ul>` : ""}</div><div class="nside"><p class="note">${RULE}</p><div class="nlist">${n.gs.map((x, i) => { const w = x.rows.filter(r => r.p === 3); return `<div class="${x.off ? "off" : ""}"><i data-c="${esc(x.g)}"></i><span><b>${GAMES[x.g]?.name || "A game"}</b><small>${x.off ? "Not counted" : w.length ? `Won by ${w.length > 3 ? `${w.length} players` : esc(names(w))}` : "Nobody scored"}</small></span><button class="tbtn" data-night="${i}" aria-label="${x.off ? "Count it" : "Don't count"}, game ${i + 1}, ${GAMES[x.g]?.name || ""}">${x.off ? "Count it" : "Don't count"}</button></div>`; }).join("")}</div>${on ? `<p class="onair" id="onair"><span>On the TV, ${n.aw} of ${aws.length}</span><b>${on.title}: ${esc(names(on.names))}</b>${on.text}</p>` : ""}${n.end ? "" : aws.length > (on ? n.aw : 0) ? `<button class="big-cta" data-night="aw" ${said}>${on ? "Next award" : `Show the ${aws.length === 1 ? "award" : `${aws.length} awards`} on the TV`}</button><button class="ghost-cta" data-night="end" ${win.length ? "" : "disabled"}>Skip to the winner</button>` : `<button class="big-cta" data-night="end" ${said} ${win.length ? "" : "disabled"}>Show the winner on the TV</button>`}${n.end || on ? `<button class="ghost-cta" data-night="open">Back to the scores</button>` : ""}<button class="ghost-cta" data-night="new">Start a new night</button></div></div></section>`;
+    return `<section class="night"><h2 class="pickh">${n.end && win.length ? `${esc(names(win))} win${win.length > 1 ? "" : "s"} the night` : "Tonight's leaderboard"}</h2><div class="nightgrid"><div>${nightBoard(30)}${n.end && aws.length ? `<h3 class="awh">Awards</h3><ul class="awlist">${aws.map(x => `<li><i data-c="${x.g}"></i><span><b>${x.title}: ${esc(names(x.names))}</b><small>${x.text}</small></span></li>`).join("")}</ul>` : ""}</div><div class="nside"><p class="note">${RULE}</p><div class="nlist">${n.gs.map((x, i) => { const w = x.rows.filter(r => r.p === 3); return `<div class="${x.off ? "off" : ""}"><i data-c="${esc(x.g)}"></i><span><b>${GAMES[x.g]?.name || "A game"}</b><small>${x.off ? "Not counted" : w.length ? `Won by ${w.length > 3 ? `${w.length} players` : esc(names(w))}` : "Nobody scored"}${x.x2 ? ", double points" : ""}</small></span><button class="tbtn" data-night="${i}" aria-label="${x.off ? "Count it" : "Don't count"}, game ${i + 1}, ${GAMES[x.g]?.name || ""}">${x.off ? "Count it" : "Don't count"}</button></div>`; }).join("")}</div>${on ? `<p class="onair" id="onair"><span>On the TV, ${n.aw} of ${aws.length}</span><b>${on.title}: ${esc(names(on.names))}</b>${on.text}</p>` : ""}${n.end ? "" : aws.length > (on ? n.aw : 0) ? `<button class="big-cta" data-night="aw" ${said}>${on ? "Next award" : `Show the ${aws.length === 1 ? "award" : `${aws.length} awards`} on the TV`}</button><button class="ghost-cta" data-night="end" ${win.length ? "" : "disabled"}>Skip to the winner</button>` : `<button class="big-cta" data-night="end" ${said} ${win.length ? "" : "disabled"}>Show the winner on the TV</button>`}${n.end || on ? `<button class="ghost-cta" data-night="open">Back to the scores</button>` : ""}<button class="ghost-cta" data-night="new">Start a new night</button></div></div></section>`;
   }
   function nightTV() {
     const n = night(), t = NightRules.table(n), win = leaders(t); if (!t.length) return "";
-    if (n.end && win.length) { const s = names(win); return `<div class="hero nwin"><div class="huge" style="font-size:calc(var(--u)*${Math.max(5, Math.min(15, 150 / Math.max(10, s.length))).toFixed(1)})">${esc(s)}</div><div class="sub">${win.length > 1 ? "share" : "wins"} the night with <b>${points(win[0].pts)}</b>${win.length > 1 ? " each" : ""}</div></div><div class="nrest">${t.filter(r => r.place > 1).slice(0, 4).map(r => `<span><b>${nth(r.place)}</b> ${esc(r.n)}, ${r.pts}</span>`).join("")}</div>`; }
-    const a = showing(); if (a) { const s = names(a.names); return `<div class="naward" data-c="${a.g}"><h2>${a.title}</h2><div class="hero"><div class="huge slam" style="font-size:calc(var(--u)*${Math.max(5, Math.min(14, 130 / Math.max(9, s.length))).toFixed(1)})">${esc(s)}</div><div class="sub">${a.text}</div></div></div>`; }
-    return `<div class="nhead"><h2 class="huge">Tonight</h2><p class="sub">The host is picking the next game</p></div>${nightBoard()}${nightKey()}`;
+    if (n.end && win.length) { const s = names(win); return `<div class="hero nwin"><div class="huge" style="${fit(s, 15, 150)}">${esc(s)}</div><div class="sub">${win.length > 1 ? "share" : "wins"} the night with <b>${points(win[0].pts)}</b>${win.length > 1 ? " each" : ""}</div></div><div class="nrest">${t.filter(r => r.place > 1).slice(0, 4).map(r => `<span><b>${nth(r.place)}</b> ${esc(r.n)}, ${r.pts}</span>`).join("")}</div>`; }
+    const a = showing(); if (a) { const s = names(a.names); return `<div class="naward" data-c="${a.g}"><h2>${a.title}</h2><div class="hero"><div class="huge slam" style="${fit(s, 14, 130)}">${esc(s)}</div><div class="sub">${a.text}</div></div></div>`; }
+    return `<div class="nhead"><h2 class="huge">Tonight</h2><p class="sub">${ptr.x2 ? "The next game counts double" : "The host is picking the next game"}</p></div>${nightBoard()}${nightKey()}`;
   }
   function nightCard(name) { // what a phone says between games
     const n = night(), r = NightRules.table(n).find(x => NightRules.key(x.n) === NightRules.key(name)); if (!r) return null;
@@ -5848,7 +6015,7 @@ window.Hub = (() => {
   function apply() { // put the right game on this window, without a reload so sound and full screen survive
     const g = game(), m = GAMES[g]?.mod() || null;
     if (m !== cur) { FX.stopConfetti(true); cur?.hide(); cur = m; app.innerHTML = ""; m?.show(view); } else m?.render();
-    if (!m) draw(); tvJoin(); howSync();
+    if (!m) draw(); tvJoin(); howSync(); dareSync(); musicBtn();
   }
   const tvJoin = () => window.Phones?.tvJoin(view === "screen" && (!cur || !!cur.lobby?.()));
   const howSync = () => How.show(view, ptr.how, !!tv());
@@ -5868,7 +6035,7 @@ window.Hub = (() => {
     if (!d) { ready = true; apply(); return; }
     const doc = d.doc("games/current"); let first = true;
     doc.onSnapshot(s => {
-      const r = s.data(), p = r && {g: GAMES[r.g] ? r.g : null, rev: +r.rev || 0, how: r.how && GAMES[r.how.g] ? {g: r.how.g, i: +r.how.i || 0} : null, ...(r.night ? {night: r.night} : {})};
+      const r = s.data(), p = r && {g: GAMES[r.g] ? r.g : null, rev: +r.rev || 0, how: r.how && GAMES[r.how.g] ? {g: r.how.g, i: +r.how.i || 0} : null, ...(r.night ? {night: r.night} : {}), ...picks(r)};
       if (view === "host") {
         if (first && s.metadata?.fromCache) return; ref = doc;
         if (first) { first = false; if (p && p.rev >= (ptr.rev || 0)) ptr = p; ptr.night &&= NightRules.sane(ptr.night); checkNight(); ready = true; apply(); }
@@ -5876,10 +6043,10 @@ window.Hub = (() => {
       } else if (p && p.rev >= (ptr.rev || 0)) take(p);
     }, e => console.warn(e));
   }
-  function take(p) { if (p.night) p = {...p, night: NightRules.sane(p.night)}; const ch = p.g !== ptr.g, nt = JSON.stringify(p.night) !== JSON.stringify(ptr.night); ptr = p; if (ch) return apply(); howSync(); if (nt && !cur) draw(); }
+  function take(p) { p = {...p, ...picks(p)}; if (p.night) p.night = NightRules.sane(p.night); const ch = p.g !== ptr.g, nt = p.x2 !== ptr.x2 || JSON.stringify(p.night) !== JSON.stringify(ptr.night); ptr = p; if (ch) return apply(); howSync(); dareSync(); musicBtn(); if (nt && !cur) draw(); }
   const local = p => {
     if (!p || (p.rev || 0) < (ptr.rev || 0)) return; if (view !== "host") return take(p);
-    if (p.night && p.rev > ptr.rev) { ptr.night = NightRules.sane(p.night); ptr.rev = p.rev; if (!cur) draw(); } // a second host window keeps the same scores
+    if (p.night && p.rev > ptr.rev) { Object.assign(ptr, picks(p), {night: NightRules.sane(p.night), rev: p.rev}); dareSync(); musicBtn(); if (!cur) draw(); } // a second host window keeps the same scores and choices
   };
   addEventListener("click", () => { if (view === "host") tally(); }, true); // count a finished game before "Play again" clears it
   if (bc) bc.onmessage = e => local(e.data?.ptr);
@@ -5895,9 +6062,9 @@ window.Hub = (() => {
       app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
         <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, make it full screen, then click it once for sound.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
         ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for every game that uses phones</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this with their phone camera, or goes to <b>${esc(playShort())}</b> and types <b class="roomcode">${esc(Phones.code())}</b>. The TV shows both. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
-        ${night().gs.length ? nightHost() : ""}<h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="glab"><b>${g.name}</b></span><span class="gart" aria-hidden="true"><i></i>${ART[k] || ""}<i></i></span><span class="gbody"><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div>${night().gs.length ? "" : nightHost()}${memory()}</div>`;
+        ${night().gs.length ? nightHost() : ""}${extras()}<h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="glab"><b>${g.name}</b></span><span class="gart" aria-hidden="true"><i></i>${ART[k] || ""}<i></i></span><span class="gbody"><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div>${night().gs.length ? "" : nightHost()}${memory()}</div>`;
       $("#tvdot").textContent = ""; tvDot();
-    } else if (view === "screen") { const end = night().end, a = showing(), fresh = a && a.title !== lastAward; lastAward = a?.title; if (fresh && AU.on) SFX.ding(); if (end && !app.querySelector(".nwin")) { FX.confetti(); if (AU.on) SFX.fanfare(); } else if (!end) FX.stopConfetti(); app.innerHTML = `<div class="scr"><div class="substage ${fresh ? "enter" : ""}">${nightTV() || `<div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">The host is picking a game</div></div>`}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; }
+    } else if (view === "screen") { const end = night().end, a = showing(), fresh = a && a.title !== lastAward; lastAward = a?.title; if (fresh && AU.on) SFX.ding(); if (end && !app.querySelector(".nwin")) { FX.confetti(); if (AU.on) SFX.fanfare(); } else if (!end) FX.stopConfetti(); app.innerHTML = `<div class="scr"><div class="substage ${fresh ? "enter" : ""}">${nightTV() || `<div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">${ptr.x2 ? "The next game counts double" : "The host is picking a game"}</div></div>`}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; }
     else if (view === "booth") app.innerHTML = `<div class="booth"><div class="bhead"><b>Game Night</b></div><div class="panel"><h2>${ptr.g ? "No phone needed" : "Ready"}</h2><p class="note">${ptr.g ? "This game is played out loud." : "Keep this page open. It changes by itself when the host starts a game."}</p></div></div>`;
     else if (!view) app.innerHTML = `<div class="land"><div class="land-in"><div class="land-top"><div><div class="mark"><span>Game Night</span></div><div class="word">${["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"][Object.keys(GAMES).length] || "Lots of"} party games, one host, one TV</div><p class="lede">One person hosts from a laptop while everyone watches the TV. What is this screen for?</p></div><div class="tapes" aria-hidden="true">${["sub", window.SK ? "sk" : "links", "ll"].map(k => `<div class="gamecard" data-g="${k}"><span class="glab"><b>${GAMES[k].name}</b></span><span class="gart"><i></i>${ART[k]}<i></i></span></div>`).join("")}</div></div><div class="doors"><button class="door" data-v="host"><h2>I'm the host</h2><p>Run the games from this laptop or iPad.</p></button><button class="door" data-v="screen"><h2>This is the TV</h2><p>Show the games to everyone.</p></button>${window.Phones ? "" : `<button class="door" data-v="booth"><h2>Pass-around phone</h2><p>One phone for the whole room, signed in as the host.</p></button>`}</div><p class="note">If someone shared this link with you and you want to host, keep your host and TV windows in the same browser. Your games stay in it, ${window.Phones ? `and nothing needs an account.</p><p class="note">Players don't use this page. On their phones they go to <b>${esc(playShort())}</b> and type the code shown on the TV.` : "and anything Claude writes uses your own account."}</p></div></div>`;
   }
@@ -5913,6 +6080,9 @@ window.Hub = (() => {
     }
     if (b.dataset.g) { if (ptr.night) ptr.night = {...ptr.night, end: false, aw: 0}; home = false; ptr.g = b.dataset.g; ptr.how = null; save(); apply(); }
   });
+  app.addEventListener("change", e => { const t = e.target; if (view !== "host") return;
+    if (["x2", "dares"].includes(t.dataset.pick)) { ptr[t.dataset.pick] = t.checked; save(); }
+    if (t.id === "darelist") { const list = t.value.split("\n").map(x => x.trim().slice(0, 120)).filter(Boolean).slice(0, 200); lsSet("gn-dares", {...dares(), list}); if (!list.length) t.value = DARES.join("\n"); } });
   /* sound: any click unlocks it, on the TV and on the host */
   addEventListener("click", () => { if (!["host", "screen"].includes(view) || AU.ctx) return; if (audioInit()) { AU.on = true; AU.ctx.resume?.(); if (view === "screen") { SFX.correct(4); cur ? cur.render() : draw(); } } }, true);
   SFX.beep = s => { const f = s <= 3 ? 1320 : 988; tone({f, type: "square", dur: .14, g: .16, wet: .05, filt: {f: 4200}}); tone({f: f / 2, dur: .16, g: .2, wet: 0}); };
@@ -5927,9 +6097,10 @@ window.Hub = (() => {
         if (c.left <= 0 && this.armed) { this.armed = false; alarm(); }
       } else { if (this.armed && this.left < 700 && timedOut) alarm(); Object.assign(this, {key: null, sec: -1, left: 1e9, armed: false}); }
     } };
-  let beat = 0;
+  let beat = 0; const ME = uid(), mine = () => lsGet("party-tv")?.id === ME; // with two TV windows open, one of them does the talking
   setInterval(() => {
-    if (now() - beat > 800) { beat = now(); tally(); if (view === "screen") tvJoin(), lsSet("party-tv", {at: beat, sound: AU.on}); else if (view === "host" && !cur) tvDot(); }
+    if (now() - beat > 800) { beat = now(); tally(); if (view === "screen") { tvJoin(); const t = tv(); if (!t || t.id === ME || AU.on && !t.sound) lsSet("party-tv", {at: beat, sound: AU.on, id: ME}); } else if (view === "host") { if (!cur) tvDot(); if (dareDlg.open && dareDlg.dataset.tv !== String(!!tv())) dareSync(); } }
+    Music.tick(!ptr.quiet && (view === "screen" ? mine() : view === "host" && !tv()?.sound) ? game() || "home" : null);
     if (!cur || (view !== "screen" && view !== "host")) return;
     if (view === "host" && tv()?.sound) return; // the TV is already making the noise
     Countdown.step(cur.clock(), cur.timedOut(), s => { if (AU.on) SFX.beep(s); }, () => { if (AU.on) SFX.alarm(); });
