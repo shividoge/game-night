@@ -2297,7 +2297,7 @@ var qrcode = function() {
 }));
 
 // Saved games only: text fields are escaped when drawn, everything else must never carry markup.
-window.scrub = (v, k) => Array.isArray(v) ? v.map(x => scrub(x, k)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([n, x]) => [n, scrub(x, n)])) : typeof v === "string" && /[<>&"'`]/.test(v) && !/^(name|members|q|a|ans|o|title|unit|tA|tB|text)$/.test(k) ? 0 : v;
+window.scrub = (v, k) => Array.isArray(v) ? v.map(x => scrub(x, k)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([n, x]) => [n, scrub(x, /^(fakes|ans|raw)$/.test(k) ? "text" : n)])) : typeof v === "string" && /[<>&"'`]/.test(v) && !/^(name|members|q|a|ans|o|title|unit|tA|tB|text)$/.test(k) ? 0 : v;
 window.LOCAL_TEST = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
 window.LL = (() => {
 "use strict";
@@ -2869,7 +2869,7 @@ function render() {
   }
 }
 
-const LOGO = `<svg viewBox="0 0 150 80" aria-hidden="true"><path d="M62 16H38a24 24 0 0 0 0 48h24M88 16h24a24 24 0 0 1 0 48H88M56 40h38" fill="none" stroke="#ededed" stroke-width="11" stroke-linecap="round"/></svg>`;
+const LOGO = `<svg viewBox="0 0 150 80" aria-hidden="true"><path d="M62 16H38a24 24 0 0 0 0 48h24M88 16h24a24 24 0 0 1 0 48H88M56 40h38" fill="none" stroke="#131313" stroke-width="11" stroke-linecap="round"/></svg>`;
 const SET = "";
 function titleHTML(t) {
   const w = String(!t || t === "Break the Chain" ? "Loosest Link" : t).trim().split(/\s+/);
@@ -2933,14 +2933,14 @@ function guide() {
     lobby: "Type each player's name, one per row, then click <b>Start the game</b> at the bottom of the list.",
     intro: `Tell everyone <b>${who}</b> answers first${team ? ` for ${team}` : ""}. When they're ready, click <b>Start the clock</b>.`,
     round: !S.timer.running ? "The clock is paused. Click the clock at the top to carry on." : S.chain ? `If ${who} says "Bank", click <b>Bank</b> first. Then read the question out loud and click <b>Correct</b> or <b>Wrong</b>.` : `Read the question out loud to <b>${who}</b>, then click <b>Correct</b> or <b>Wrong</b>.`,
-    roundEnd: "Read out what was banked, then click the blue button.",
+    roundEnd: "Read out what was banked, then click the big button.",
     vote: S.tie ? "It's a tie. Ask the strongest player who should go, then click that name." : `${team ? `Ask ${team}` : "Ask everyone"} to vote on ${window.Phones ? "their phones" : "the pass-around phone"}, or click <b>+</b> for each vote you hear. Then click <b>Reveal</b>.`,
-    reveal: S.skipped ? "Nobody leaves this time. Click the blue button to carry on." : `Say goodbye to <b>${esc(pName(S.elim))}</b>, then click the blue button.`,
+    reveal: S.skipped ? "Nobody leaves this time. Click the big button to carry on." : `Say goodbye to <b>${esc(pName(S.elim))}</b>, then click the big button.`,
     finalIntro: "Choose who goes first, then click <b>Start the head-to-head</b>.",
     final: `Read the question out loud to <b>${who}</b>, then click <b>Correct</b> or <b>Wrong</b>.`,
     winner: `<b>${esc(pName(S.winner))}</b> won. Play again, or click <b>All games</b> to switch.`
   }[S.phase] || "";
-  return `<div class="nowbar" role="status"><span>Do this now</span><p>${t}</p></div>`;
+  return `<div class="nowbar" role="status"><span>Do this now</span><p>${t}</p>${S.phase === "lobby" ? How.button("ll") : ""}</div>`;
 }
 function hostBar() {
   const t = timeLeft();
@@ -3417,7 +3417,7 @@ function renderScreen() {
       </div></div>${podsHTML(null, {list: line()})}</div>`; break; }
       body = `<div class="stage full"><div class="main" style="grid-template-rows:1fr"><div class="hero">
         <div class="kicker">${(S.cutN || 1) > 1 ? "And the next link to go" : "The chain breaks at"}</div>
-        <svg class="openlink" viewBox="0 0 180 90" aria-hidden="true"><path d="M86 16H42a29 29 0 0 0 0 58h44" fill="none" stroke="#a9adb5" stroke-width="13" stroke-linecap="round"/><path class="half" d="M94 16h30a29 29 0 0 1 0 58H94" fill="none" stroke="#ededed" stroke-width="13" stroke-linecap="round"/></svg><div class="huge lit-red slam late">${esc(pName(S.elim))}</div>
+        <svg class="openlink" viewBox="0 0 180 90" aria-hidden="true"><path d="M86 16H42a29 29 0 0 0 0 58h44" fill="none" stroke="#131313" stroke-width="13" stroke-linecap="round"/><path class="half" d="M94 16h30a29 29 0 0 1 0 58H94" fill="none" stroke="#B02A2F" stroke-width="13" stroke-linecap="round"/></svg><div class="huge lit-red slam late">${esc(pName(S.elim))}</div>
         <div class="sub">${TM() ? `Leave ${esc(teamName(S.side))}. ${line().length} remain on the team.` : `Leave the line. ${active().length} remain.`}</div>
       </div></div>${podsHTML(null, {list: ps, tally: !!S.settings.showTally, hit: S.elim})}</div>`; break;
     }
@@ -3468,13 +3468,13 @@ function countUp(el, from = 0, to) {
 function centerOf(el) { if (!el) return null; const r = el.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height}; }
 function fxFor(f) {
   if (f.k === "correct") {
-    const c = centerOf($(".rk.forge")) || centerOf($(".lamp.new")); if (c) FX.burst(c.x, c.y, {n: 46, colors: ["#ffffff", "#b9bec8", "#86a8ff", "#2b62f0"], speed: 7, spread: c.w / 2});
+    const c = centerOf($(".rk.forge")) || centerOf($(".lamp.new")); if (c) FX.burst(c.x, c.y, {n: 46, colors: ["#131313", "#D5ACFF", "#A47CE6", "#2050C8"], speed: 7, spread: c.w / 2});
   } else if (f.k === "wrong" || f.k === "pass") {
-    document.querySelectorAll(".rk.snap").forEach(g => { const c = centerOf(g); if (c) FX.burst(c.x, c.y, {n: 14, colors: ["#ee5d61", "#ff8a9b", "#b9bec8"], speed: 5, spread: c.w / 2, grav: .35, shard: true}); });
-    const lamp = centerOf($(".lamp.new")); if (lamp) FX.burst(lamp.x, lamp.y, {n: 26, colors: ["#ee5d61", "#ff8a9b"], speed: 6});
+    document.querySelectorAll(".rk.snap").forEach(g => { const c = centerOf(g); if (c) FX.burst(c.x, c.y, {n: 14, colors: ["#B02A2F", "#E0615F", "#D5ACFF"], speed: 5, spread: c.w / 2, grav: .35, shard: true}); });
+    const lamp = centerOf($(".lamp.new")); if (lamp) FX.burst(lamp.x, lamp.y, {n: 26, colors: ["#B02A2F", "#E0615F"], speed: 6});
   } else if (f.k === "bank") {
     const v = centerOf($("#bankbox"));
-    document.querySelectorAll(".rk.sink").forEach((g, i) => { const c = centerOf(g); if (c && v) FX.stream(c.x, c.y, v.x, v.y, {n: 10, delay: i * 40, colors: ["#e0b454", "#fff1b8", "#ffffff"]}); });
+    document.querySelectorAll(".rk.sink").forEach((g, i) => { const c = centerOf(g); if (c && v) FX.stream(c.x, c.y, v.x, v.y, {n: 10, delay: i * 40, colors: ["#E0A92E", "#EFCB57", "#131313"]}); });
   }
 }
 
@@ -3489,7 +3489,7 @@ const FX = (() => {
   function size() { if (!cv) return; dpr = Math.min(2, devicePixelRatio || 1); cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
   addEventListener("resize", size);
   function confettiPiece() {
-    const cols = ["#ffffff", "#b9bec8", "#86a8ff", "#2b62f0", "#e0b454"];
+    const cols = ["#131313", "#D5ACFF", "#A47CE6", "#2050C8", "#E0A92E"];
     return {kind: "link", x: Math.random() * cv.width, y: -30 * dpr, vx: (Math.random() - .5) * 2 * dpr, vy: (2 + Math.random() * 3) * dpr, grav: .02 * dpr, r: Math.random() * 6, vr: (Math.random() - .5) * .12, s: (10 + Math.random() * 16) * dpr, col: cols[Math.floor(Math.random() * cols.length)], life: 600};
   }
   function loop() {
@@ -3506,7 +3506,7 @@ const FX = (() => {
       cx.save(); cx.globalAlpha = Math.min(1, p.life / 30); cx.translate(p.x, p.y); cx.rotate(p.r);
       if (p.kind === "link") { cx.strokeStyle = p.col; cx.lineWidth = p.s * .22; const w = p.s, h = p.s * .6; cx.beginPath(); if (cx.roundRect) cx.roundRect(-w / 2, -h / 2, w, h, h / 2); else cx.rect(-w / 2, -h / 2, w, h); cx.stroke(); }
       else if (p.kind === "shard") { cx.fillStyle = p.col; cx.beginPath(); cx.moveTo(0, -p.s); cx.lineTo(p.s * .5, p.s * .6); cx.lineTo(-p.s * .5, p.s * .4); cx.closePath(); cx.fill(); }
-      else { cx.globalCompositeOperation = "lighter"; cx.fillStyle = p.col; cx.shadowColor = p.col; cx.shadowBlur = 12 * dpr; cx.beginPath(); cx.arc(0, 0, p.s, 0, Math.PI * 2); cx.fill(); }
+      else { cx.fillStyle = p.col; cx.beginPath(); cx.arc(0, 0, p.s, 0, Math.PI * 2); cx.fill(); }
       cx.restore(); return true;
     });
     if (parts.length || confettiOn) raf = requestAnimationFrame(loop);
@@ -3528,7 +3528,7 @@ const FX = (() => {
       kick();
     },
     confetti() { if (reduce() || !ensure()) return; confettiOn = true; kick(); },
-    stopConfetti() { confettiOn = false; },
+    stopConfetti(now) { confettiOn = false; if (now) { parts = []; cx?.clearRect(0, 0, cv.width, cv.height); } },
     get count() { return parts.length; }
   };
 })();
@@ -3686,7 +3686,7 @@ setInterval(() => {
 return {
   seats: phoneSeats, lobby: () => S.phase === "lobby", addSeat: phoneAdd, card: phoneCard, input: phoneVote, pickTeam: phonePick,
   show(v) { curView = v; lastPhase = null; fixOpen = false; boot(); },
-  hide() { if (curView === "host" && S.phase === "round" && S.timer.running) act("toggleClock"); curView = ""; app.innerHTML = ""; FX.stopConfetti(); },
+  hide() { if (curView === "host" && S.phase === "round" && S.timer.running) act("toggleClock"); curView = ""; app.innerHTML = ""; FX.stopConfetti(true); },
   render,
   clock: () => S.phase === "round" && S.timer.running ? {key: "ll" + S.round + S.side, left: timeLeft()} : null,
   timedOut: () => S.phase === "roundEnd" && S.endReason === "time",
@@ -3724,7 +3724,7 @@ const FX = (() => {
   function size() { if (!cv) return; dpr = Math.min(2, devicePixelRatio || 1); cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
   addEventListener("resize", size);
   function confettiPiece() {
-    const cols = ["#ffffff", "#b9bec8", "#86a8ff", "#2b62f0", "#e0b454"];
+    const cols = ["#131313", "#D5ACFF", "#A47CE6", "#2050C8", "#E0A92E"];
     return {kind: "link", x: Math.random() * cv.width, y: -30 * dpr, vx: (Math.random() - .5) * 2 * dpr, vy: (2 + Math.random() * 3) * dpr, grav: .02 * dpr, r: Math.random() * 6, vr: (Math.random() - .5) * .12, s: (10 + Math.random() * 16) * dpr, col: cols[Math.floor(Math.random() * cols.length)], life: 600};
   }
   function loop() {
@@ -3741,7 +3741,7 @@ const FX = (() => {
       cx.save(); cx.globalAlpha = Math.min(1, p.life / 30); cx.translate(p.x, p.y); cx.rotate(p.r);
       if (p.kind === "link") { cx.strokeStyle = p.col; cx.lineWidth = p.s * .22; const w = p.s, h = p.s * .6; cx.beginPath(); if (cx.roundRect) cx.roundRect(-w / 2, -h / 2, w, h, h / 2); else cx.rect(-w / 2, -h / 2, w, h); cx.stroke(); }
       else if (p.kind === "shard") { cx.fillStyle = p.col; cx.beginPath(); cx.moveTo(0, -p.s); cx.lineTo(p.s * .5, p.s * .6); cx.lineTo(-p.s * .5, p.s * .4); cx.closePath(); cx.fill(); }
-      else { cx.globalCompositeOperation = "lighter"; cx.fillStyle = p.col; cx.shadowColor = p.col; cx.shadowBlur = 12 * dpr; cx.beginPath(); cx.arc(0, 0, p.s, 0, Math.PI * 2); cx.fill(); }
+      else { cx.fillStyle = p.col; cx.beginPath(); cx.arc(0, 0, p.s, 0, Math.PI * 2); cx.fill(); }
       cx.restore(); return true;
     });
     if (parts.length || confettiOn) raf = requestAnimationFrame(loop);
@@ -3763,7 +3763,7 @@ const FX = (() => {
       kick();
     },
     confetti() { if (reduce() || !ensure()) return; confettiOn = true; kick(); },
-    stopConfetti() { confettiOn = false; },
+    stopConfetti(now) { confettiOn = false; if (now) { parts = []; cx?.clearRect(0, 0, cv.width, cv.height); } },
     get count() { return parts.length; }
   };
 })();
@@ -4192,7 +4192,7 @@ function guide() {
   else if (S.phase === "links") t = L.sub === "done" ? "Ladder finished. Click <b>Next ladder</b> when everyone's ready." : L.active == null ? `Ask <b>${esc(tName(L.control))}</b>: top or bottom? Then click <b>Pick this</b> next to that word.` : `<b>${esc(tName(L.control))}</b> gets one guess. Click <b>Correct</b> or <b>Wrong</b>. Stuck? Click <b>Next letter</b>.`;
   else if (S.phase === "hive") t = H.sub === "faceoff" ? "Read the question. One player from each team buzzes in. Click any answer they say, then choose which team plays." : H.sub === "play" ? `<b>${esc(tName(H.playing))}</b> take turns naming answers. Click each right one, or <b>Strike</b> if it isn't there.` : H.sub === "steal" ? `<b>${esc(tName(H.stealer))}</b> get one guess to steal. Click the answer if it's there, or <b>Steal failed</b>.` : "Click any hidden answers to show them, then go to the next board.";
   else t = "That's the game. Play again, or click <b>All games</b> to switch.";
-  return `<div class="nowbar" role="status"><span>Do this now</span><p>${t}</p></div>`;
+  return `<div class="nowbar" role="status"><span>Do this now</span><p>${t}</p>${S.phase === "lobby" ? How.button(KIND === "hive" ? "hive" : "links") : ""}</div>`;
 }
 function hostBar() {
   const last = undo[undo.length - 1];
@@ -4464,15 +4464,15 @@ function playFx(f) {
   ({correct: () => { SFX.ding(); SFX.correct(6); }, wrong: () => { if (!f.time) SFX.strike(); }, given: SFX.whoosh, reveal: () => f.late ? SFX.flip() : SFX.ding(), x: SFX.strike, play: SFX.whoosh, award: () => { if (f.miss) SFX.strike(); SFX.bank(); setTimeout(() => AU.on && SFX.fanfare(), 350); }, win: () => {}}[f.k] || (() => {}))();
 }
 function fxFor(f) {
-  const tc = id => id === "B" ? ["#ffffff", "#ffb3c4", "#ff6b8b"] : ["#ffffff", "#b9bec8", "#86a8ff"];
+  const tc = id => id === "B" ? ["#131313", "#FFC79E", "#D9742B"] : ["#131313", "#D5ACFF", "#A47CE6"];
   if (f.k === "correct") {
     const row = $(`.wrow[data-i="${f.i}"]`); const c = centerOf(row);
     if (c) { FX.burst(c.x, c.y, {n: 60, colors: tc(f.team), speed: 8, spread: c.w}); const p = document.createElement("div"); p.className = `plus t${f.team}`; p.textContent = "+" + f.pts; p.style.left = (c.x + c.w / 2 + 40) + "px"; p.style.top = c.y + "px"; $(".scr")?.append(p); }
   } else if (f.k === "reveal" && !f.late) {
-    const c = centerOf($(`.slot[data-i="${f.i}"]`)); if (c) FX.burst(c.x, c.y, {n: 34, colors: ["#ffffff", "#b9bec8", "#e0b454"], speed: 6, spread: c.w * .8});
+    const c = centerOf($(`.slot[data-i="${f.i}"]`)); if (c) FX.burst(c.x, c.y, {n: 34, colors: ["#131313", "#D5ACFF", "#E0A92E"], speed: 6, spread: c.w * .8});
   } else if (f.k === "award") {
     const v = centerOf($("#hbank")), plate = centerOf($(`.tplate.t${f.team}`));
-    if (v && plate) FX.stream(v.x, v.y, plate.x, plate.y, {n: 40, colors: ["#e0b454", "#fff1b8", "#ffffff"]});
+    if (v && plate) FX.stream(v.x, v.y, plate.x, plate.y, {n: 40, colors: ["#E0A92E", "#EFCB57", "#131313"]});
   }
 }
 function phaseSound() {
@@ -4503,7 +4503,7 @@ setInterval(() => {
 if (window.LOCAL_TEST) window["__" + SLOT] = {get S() { return S; }, act, undo: doUndo, get undoLen() { return undo.length; }, get loaded() { return loaded; }, targets, worth};
 return {
   show(v) { curView = v; lastPhase = null; fixOpen = false; boot(); },
-  hide() { if (curView === "host" && S.L?.clock?.running) act("lClock"); curView = ""; app.innerHTML = ""; FX.stopConfetti(); },
+  hide() { if (curView === "host" && S.L?.clock?.running) act("lClock"); curView = ""; app.innerHTML = ""; FX.stopConfetti(true); },
   render,
   clock: () => S.phase === "links" && S.L?.clock?.running ? {key: "gn" + S.L.clock.endsAt, left: clockLeft()} : null,
   timedOut: () => S.flash?.k === "wrong" && !!S.flash.time && now() - S.flash.at < 4000,
@@ -4546,7 +4546,7 @@ const FX = (() => {
   function size() { if (!cv) return; dpr = Math.min(2, devicePixelRatio || 1); cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
   addEventListener("resize", size);
   function confettiPiece() {
-    const cols = ["#ffffff", "#b9bec8", "#86a8ff", "#2b62f0", "#e0b454"];
+    const cols = ["#131313", "#D5ACFF", "#A47CE6", "#2050C8", "#E0A92E"];
     return {kind: "link", x: Math.random() * cv.width, y: -30 * dpr, vx: (Math.random() - .5) * 2 * dpr, vy: (2 + Math.random() * 3) * dpr, grav: .02 * dpr, r: Math.random() * 6, vr: (Math.random() - .5) * .12, s: (10 + Math.random() * 16) * dpr, col: cols[Math.floor(Math.random() * cols.length)], life: 600};
   }
   function loop() {
@@ -4563,7 +4563,7 @@ const FX = (() => {
       cx.save(); cx.globalAlpha = Math.min(1, p.life / 30); cx.translate(p.x, p.y); cx.rotate(p.r);
       if (p.kind === "link") { cx.strokeStyle = p.col; cx.lineWidth = p.s * .22; const w = p.s, h = p.s * .6; cx.beginPath(); if (cx.roundRect) cx.roundRect(-w / 2, -h / 2, w, h, h / 2); else cx.rect(-w / 2, -h / 2, w, h); cx.stroke(); }
       else if (p.kind === "shard") { cx.fillStyle = p.col; cx.beginPath(); cx.moveTo(0, -p.s); cx.lineTo(p.s * .5, p.s * .6); cx.lineTo(-p.s * .5, p.s * .4); cx.closePath(); cx.fill(); }
-      else { cx.globalCompositeOperation = "lighter"; cx.fillStyle = p.col; cx.shadowColor = p.col; cx.shadowBlur = 12 * dpr; cx.beginPath(); cx.arc(0, 0, p.s, 0, Math.PI * 2); cx.fill(); }
+      else { cx.fillStyle = p.col; cx.beginPath(); cx.arc(0, 0, p.s, 0, Math.PI * 2); cx.fill(); }
       cx.restore(); return true;
     });
     if (parts.length || confettiOn) raf = requestAnimationFrame(loop);
@@ -4585,7 +4585,7 @@ const FX = (() => {
       kick();
     },
     confetti() { if (reduce() || !ensure()) return; confettiOn = true; kick(); },
-    stopConfetti() { confettiOn = false; },
+    stopConfetti(now) { confettiOn = false; if (now) { parts = []; cx?.clearRect(0, 0, cv.width, cv.height); } },
     get count() { return parts.length; }
   };
 })();
@@ -4768,6 +4768,21 @@ async function linkPhone({room, pub, saved, onMsg, onState, WS, urls}) {
   const relay = relayGroup({urls, WS, topic: `gn1/${room}/${pid}`, onState, onData: linkQueue(async d => onMsg(await c.open(d)))});
   return {pid, saved: keys.saved, async send(m) { relay.publish(`gn1/${room}/h`, [...keys.pub, ...await c.seal(m)]); }, wake: relay.wake, close: relay.close};
 }
+/* ================= Last Laugh, Odd Sketch and Who Would: three party games on everyone's own phone ================= */
+const PartyRules = {
+  // Last Laugh: a point for every vote, 2 more for the favourite (ties share it)
+  laugh(votes) { const n = {}; for (const [v, a] of Object.entries(votes)) if (v !== a) n[a] = (n[a] || 0) + 1; const top = Math.max(0, ...Object.values(n)); return Object.fromEntries(Object.entries(n).map(([id, x]) => [id, x + (x === top ? 2 : 0)])); },
+  // Odd Sketch: 2 for spotting the odd one, and the odd one gets 1 for every other player who picked someone else
+  sketch(odd, votes) { const p = {}; for (const [v, t] of Object.entries(votes)) { if (t === odd) p[v] = (p[v] || 0) + 2; else if (v !== odd) p[odd] = (p[odd] || 0) + 1; } return p; },
+  // Who Would: 2 for everyone who picked the most-picked person, if at least two people agreed
+  would(votes) { const n = {}; for (const t of Object.values(votes)) n[t] = (n[t] || 0) + 1; const top = Math.max(0, ...Object.values(n)); return top < 2 ? {} : Object.fromEntries(Object.entries(votes).filter(([, t]) => n[t] === top).map(([v]) => [v, 2])); },
+  // A drawing is strokes of points on a 512 grid, three characters a point, strokes split by a dot. It has to fit in one phone message.
+  ABC: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", MAX: 5400,
+  pack: strokes => strokes.map(s => s.map(([x, y]) => { const n = x * 512 + y, A = PartyRules.ABC; return A[n >> 12] + A[n >> 6 & 63] + A[n & 63]; }).join("")).join("."),
+  unpack(code) { if (typeof code !== "string" || code.length > PartyRules.MAX || !/^([\w-]{3})+(\.([\w-]{3})+)*$/.test(code)) return null;
+    return code.split(".").map(s => s.match(/.{3}/g).map(c => { const n = [...c].reduce((a, ch) => a * 64 + PartyRules.ABC.indexOf(ch), 0); return [n >> 9, n & 511]; })); },
+  path: code => (PartyRules.unpack(code) || []).map(s => s.length === 1 ? `M${s[0].join(" ")}h.1` : s.map((p, i) => (i ? "L" : "M") + p.join(" ")).join("")).join("")
+};
 /* ================= everyone's own phone (GitHub version only): the host keeps the roster and sends each phone one
    small "card" saying what to show; the phone sends back one action at a time ================= */
 const nameKey = s => String(s).normalize("NFKC").toLowerCase().trim();
@@ -4796,6 +4811,7 @@ window.Phones = (() => {
   }
   function card(x) {
     const m = mod(), g = gid();
+    if (How.on()) return {t: "wait", h: "Watch the TV", p: "The host is explaining how to play."};
     if (!m) return {t: "wait", h: "You're in", p: "The host is picking a game. Keep this page open."};
     if (!m.seats) return m.teamCard ? m.teamCard(x.name) : {t: "wait", h: "No phone needed", p: "This game is played out loud."};
     const id = bind(x); if (id) return m.card(id);
@@ -4879,10 +4895,22 @@ window.Play = (() => {
     if (!m || typeof m !== "object") return; at = now();
     const before = JSON.stringify({...c, left: 0}), after = JSON.stringify({...m, left: 0});
     if (Number.isFinite(m.left)) until = now() + m.left; else until = 0;
-    c = m; if (c.k + c.t !== key) { key = c.k + c.t; sent = sel = kick = null; }
+    c = m; if (c.k + c.t !== key) { key = c.k + c.t; sent = sel = kick = null; typing = ""; ink = []; }
     if (c.t === "join" && c.msg) err = String(c.msg); if (c.done || c.t === "wait") sent = sel = kick = null;
     if (c.t !== "join" && c.name) { const s = lsGet("gn-me-" + j.room) || {}; lsSet("gn-me-" + j.room, {...s, name: c.name}); }
     if (before !== after) draw();
+  }
+  /* drawing: strokes on a 512 grid, short enough to travel in one message */
+  let typing = "", ink = [], pen = false;
+  const inkSize = () => ink.reduce((n, s) => n + s.length * 3 + 1, 0);
+  function inkPaint() { const x = $("#ink")?.getContext("2d"); if (!x) return; x.clearRect(0, 0, 1024, 1024); x.lineWidth = 14; x.lineCap = x.lineJoin = "round"; x.strokeStyle = "#171717";
+    for (const s of ink) { x.beginPath(); x.moveTo(s[0][0] * 2, s[0][1] * 2); s.forEach(p => x.lineTo(p[0] * 2, p[1] * 2)); if (s.length === 1) x.lineTo(s[0][0] * 2 + .1, s[0][1] * 2); x.stroke(); } }
+  function inkStart() {
+    const cv = $("#ink"), at = e => { const r = cv.getBoundingClientRect(), f = (v, o, w) => Math.max(0, Math.min(511, Math.round((v - o) / w * 511))); return [f(e.clientX, r.left, r.width), f(e.clientY, r.top, r.height)]; };
+    const full = () => inkSize() > PartyRules.MAX - 8; pen = false; inkPaint();
+    cv.addEventListener("pointerdown", e => { e.preventDefault(); if (full()) return toast("That's all the ink. Undo a line to draw more."); cv.setPointerCapture?.(e.pointerId); pen = true; ink.push([at(e)]); inkPaint(); });
+    cv.addEventListener("pointermove", e => { if (!pen) return; const s = ink.at(-1), p = at(e), q = s.at(-1); if (Math.hypot(p[0] - q[0], p[1] - q[1]) < 5) return; if (full()) { pen = false; return toast("That's all the ink. Undo a line to draw more."); } s.push(p); inkPaint(); });
+    for (const n of ["pointerup", "pointercancel"]) cv.addEventListener(n, () => pen = false);
   }
   const list = v => Array.isArray(v) ? v.slice(0, 40) : [];
   const opts = (o, cls = "") => `<div class="vlist">${o.map(([id, n]) => `<button class="vbtn ${cls}" data-opt="${esc(id)}">${esc(n)}</button>`).join("")}</div>`;
@@ -4891,12 +4919,13 @@ window.Play = (() => {
     if (!c) b = `<div class="panel"><h2>${live ? "Waiting for the host" : "Connecting"}</h2><p class="note">${live ? "The host needs Game Night open on their laptop." : "This takes a few seconds. If it stays here, try mobile data instead of Wi-Fi."}</p></div>`;
     else if (t === "join") b = `<form class="panel" id="joinform"><h2>What's your name?</h2><label class="note" for="jname">Use the name the host knows you by.</label><input class="fld" id="jname" maxlength="14" autocomplete="off" autocapitalize="words" enterkeyhint="go" value="${esc(typed || lsGet("gn-me-" + j.room)?.name || "")}" ${err ? `aria-describedby="jerr" aria-invalid="true"` : ""}>${err ? `<p class="note lit-red" id="jerr" role="alert">${esc(err)}</p>` : ""}<button class="big-cta">Join</button></form>`;
     else if (t === "team") b = `<div class="panel"><h2>Pick your team</h2><p class="note">${c.cur ? "Tap the other team to switch. The host can move you too." : "Tap the team you're on."}</p><div class="vlist">${list(c.opts).map(([id, n]) => `<button class="vbtn ${id === c.cur ? "on" : ""}" data-opt="${esc(id)}" aria-pressed="${id === c.cur}">${esc(n)}${id === c.cur ? "<small>You're on this team</small>" : ""}</button>`).join("")}</div></div>`;
-    else if (t === "num") b = `<h2 class="phq">${esc(c.q)}</h2><form class="typeans" id="ansform"><input class="fld ansin" id="ansin" inputmode="decimal" autocomplete="off" aria-label="Your guess" placeholder="Your guess${c.unit ? ` (${esc(c.unit)})` : ""}"><button class="big-cta">Lock in</button></form>`;
-    else if (t === "text") b = `<h2>${esc(c.h)}</h2><p class="note">${esc(c.p || "")}</p><form class="typeans" id="ansform"><textarea class="fld ansin" id="ansin" rows="3" maxlength="${Math.min(200, +c.max || 80)}" aria-label="Your answer"></textarea><button class="big-cta">Send it</button></form>`;
-    else if (t === "choose") b = `<h2>${esc(c.h)}</h2><div class="vlist">${list(c.opts).map(([i, x]) => `<button class="vbtn" data-opt="${esc(i)}">${esc(x)}</button>`).join("")}</div>`;
-    else if (t === "pick") b = `<div class="panel"><h2>Which one is you?</h2><p class="note">Tap your own name.</p>${opts(list(c.opts))}</div>`;
     else if (sent) b = `<div class="panel"><h2>Sending</h2><p class="note">Hold on a second.</p></div>`;
     else if (c.done) b = `<div class="panel"><h2>${t === "vote" ? "Vote cast" : "Locked in"}</h2>${c.mine ? `<p class="mine">${esc(c.mine)}</p>` : ""}<p class="note">${t === "vote" ? "Only the host can see who you picked." : "Look at the TV."}</p></div>`;
+    else if (t === "num") b = `<h2 class="phq">${esc(c.q)}</h2><form class="typeans" id="ansform"><input class="fld ansin" id="ansin" inputmode="decimal" autocomplete="off" aria-label="Your guess" placeholder="Your guess${c.unit ? ` (${esc(c.unit)})` : ""}"><button class="big-cta">Lock in</button></form>`;
+    else if (t === "text") b = `<h2>${esc(c.h)}</h2><p class="note">${esc(c.p || "")}</p><form class="typeans" id="ansform"><textarea class="fld ansin" id="ansin" rows="3" maxlength="${Math.min(200, +c.max || 80)}" aria-label="Your answer"></textarea><button class="big-cta">Send it</button></form>`;
+    else if (t === "draw") b = `<h2>${esc(c.h)}</h2><p class="note">${esc(c.p || "")}</p><canvas class="ink" id="ink" width="1024" height="1024" role="img" aria-label="Drawing area. Draw with a finger or the mouse."></canvas><div class="inkbar"><button class="ghost-cta" data-ink="undo">Undo</button><button class="ghost-cta" data-ink="clear">Clear</button></div><button class="big-cta" data-ink="send">Done drawing</button>`;
+    else if (t === "choose") b = `<h2>${esc(c.h)}</h2><div class="vlist">${list(c.opts).map(([i, x]) => `<button class="vbtn" data-opt="${esc(i)}">${esc(x)}</button>`).join("")}</div>`;
+    else if (t === "pick") b = `<div class="panel"><h2>Which one is you?</h2><p class="note">Tap your own name.</p>${opts(list(c.opts))}</div>`;
     else if (t === "vote") { const who = list(c.opts).find(o => o[0] === sel); b = who ? `<div class="panel"><h2>Vote ${esc(who[1])} out?</h2><button class="big-cta" data-ok>Cast my vote</button>${back}</div>` : `<div class="panel"><h2>Who should leave ${c.team ? "your team" : "the line"}?</h2>${opts(list(c.opts), "out")}</div>`; }
     else if (t === "ask" && c.kick && kick == null) b = `<div class="panel"><h2>How hard do you kick?</h2><p class="note">You're ${+c.depth || 0} metres down. Right: you rise that far. Wrong: you sink half of it.</p><div class="vlist">${[10, 20, 30].map(n => `<button class="vbtn" data-kick="${n}">${n} metres</button>`).join("")}</div></div>`;
     else if (t === "ask") b = `<h2 class="phq">${esc(c.q)}</h2><form class="typeans" id="ansform"><input class="fld ansin" id="ansin" maxlength="40" autocomplete="off" autocorrect="off" enterkeyhint="done" aria-label="Your answer" placeholder="Type your answer"><button class="big-cta">Lock in</button></form>`;
@@ -4904,14 +4933,18 @@ window.Play = (() => {
     else b = `<div class="panel"><h2>${esc(c.h)}</h2>${c.mine ? `<p class="mine">${esc(c.mine)}</p>` : ""}<p class="note">${esc(c.p)}</p></div>`;
     app.dataset.g = /^\w{1,8}$/.test(c?.g || "") ? c.g : ""; // the phone takes the colour of the game being played
     app.innerHTML = `<div class="booth"><div class="bhead"><b>${esc(c?.name || "Game Night")}</b><span class="num" id="ptime">${until && !c.done ? mmss(until - now()) : ""}</span></div><p class="note" id="pconn" role="status">${conn()}</p>${b}</div>`;
+    if (t === "draw" && !sent && !c.done) inkStart();
+    const inp = $("#ansin"); if (inp && typing) inp.value = typing; // a dropped connection redraws the page; keep what was typed
     if (["ask", "num", "text"].includes(t) && !sent && !c.done) $("#ansin")?.focus();
     if (t !== "join") { const h = app.querySelector("h2"); if (h) { h.tabIndex = -1; } }
   }
   const conn = () => !live ? "Reconnecting. Keep this page open." : c && now() - at > 22000 ? "Can't reach the host right now. Still trying." : "";
   async function wake() { try { if (!wl) { wl = await navigator.wakeLock?.request("screen"); wl?.addEventListener("release", () => wl = null); } } catch {} }
+  app.addEventListener("input", e => { if (e.target.id === "ansin") typing = e.target.value; });
   app.addEventListener("submit", e => { if (e.target.id === "ansform") { e.preventDefault(); const v = $("#ansin").value.trim().slice(0, 200); if (v) act({text: v, kick: kick || 0}); return; } if (e.target.id !== "joinform") return; e.preventDefault(); typed = cleanName($("#jname").value); err = nameKey(typed) ? "" : "Type your name."; if (err) return draw(); e.target.querySelector("button").textContent = "Joining"; send({a: "join", name: typed}); });
   app.addEventListener("click", e => {
     if (!j) return; wake(); const b = e.target.closest("button"), d = b?.dataset; if (!b || !c) return;
+    if (d.ink) { if (d.ink === "undo") ink.pop(); if (d.ink === "clear") ink = []; if (d.ink === "send") return ink.length ? act({ink: PartyRules.pack(ink)}) : toast("Draw something first."); return inkPaint(); }
     if ("back" in d) { sel = null; return draw(); }
     if ("ok" in d) return act({v: sel});
     if (d.opt && c.t === "pick") return send({a: "seat", id: d.opt});
@@ -4929,6 +4962,7 @@ window.Play = (() => {
     lsSet("gn-me-" + j.room, {...me, saved: link.saved});
     let i = 0; [0, 400, 900, 1500, 2500].forEach(d => setTimeout(() => send({a: "sync", t: now()}), d)); setInterval(() => send({a: "sync", t: now()}), 15000);
     setInterval(() => { if (++i % 10 === 0) { if (sent && now() - sent.at > 1500) { sent.at = now(); send(sent); } else if (i % 20 === 0 || !c) send({a: "hi", need: !c || now() - at > 12000 ? 1 : 0}); }
+      if (c?.t === "draw" && !c.done && !sent && ink.length && until && now() > until) act({ink: PartyRules.pack(ink)}); // out of time: send what's there
       const e = $("#ptime"); if (e) { const s = until && !c?.done ? mmss(until - now()) : ""; if (e.textContent !== s) e.textContent = s; }
       const p = $("#pconn"), s = conn(); if (p && p.textContent !== s) p.textContent = s; }, 250);
   }
@@ -4952,6 +4986,91 @@ window.Play = (() => {
     if (pre && String(pre).length === 6) f.requestSubmit(); else inp.focus();
   }
   return {start, enter};
+})();
+/* ================= How to play: slides on the TV, the same slide with notes to read out on the host's screen ================= */
+// Each slide: h heading, p what the room reads, say what the host says, v a small picture.
+const HOW = (() => {
+  const own = !!window.Phones, phone = own ? "your phone" : "the shared phone";
+  const row = (...x) => `<div class="hv">${x.join("")}</div>`, box = (t, c = "") => `<span class="hv-b ${c}">${t}</span>`, to = `<svg class="hv-to" viewBox="0 0 40 24"><path d="M3 12h32M25 3l10 9-10 9" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const tel = (...l) => `<span class="hv-tel">${l.map(x => `<i>${x}</i>`).join("")}</span>`, stack = (...l) => `<span class="hv-stack">${l.join("")}</span>`;
+  const word = (w, shown) => `<span class="hv-w">${[...w].map((c, i) => `<i class="${i < shown ? "on" : ""}">${i < shown ? c : ""}</i>`).join("")}</span>`;
+  const lungs = n => `<span class="hv-air">${[0, 1, 2].map(i => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</span>`;
+  const doodle = d => `<svg class="hv-pic" viewBox="0 0 100 100"><path d="${d}" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const crab = "M30 55a20 14 0 1 0 40 0a20 14 0 1 0-40 0M32 48L18 34M18 34l-6 6M18 34l2-9M68 48l14-14M82 34l6 6M82 34l-2-9M34 66l-10 12M44 69l-4 13M56 69l4 13M66 66l10 12M43 42v-8M57 42v-8";
+  const spider = "M36 50a14 14 0 1 0 28 0a14 14 0 1 0-28 0M38 42L20 30L12 40M36 50H16L8 60M38 58L22 70L18 84M62 42l18-12l8 10M64 50h20l8 10M62 58l16 12l4 14";
+  return {
+    ll: [
+      {h: "Answer in turn, build the chain", p: "One at a time, you get a quick question. Every right answer in a row makes the chain worth more.", say: "I'll read a question to one person at a time. Get it right and the chain grows, and each link is worth more than the last one.", v: row(box("10"), to, box("30"), to, box("70"), to, box("130", "on"))},
+      {h: "Say \"Bank\" to keep the points", p: "Say it before your question is read. One wrong answer snaps the chain, and anything you didn't bank is gone.", say: "Shout \"Bank\" before I start reading and the points are safe. If you get one wrong first, we lose the whole chain. So do you risk it, or bank it?", v: row(box("70"), to, box("Bank", "gold"), `<span class="hv-or">or</span>`, box("Wrong", "bad"), to, box("0"))},
+      {h: "Then vote someone out", p: `When the clock stops, everyone secretly votes on ${phone} for who should leave.`, say: "After each round you vote someone out. Maybe the weakest player, maybe your biggest rival. In team mode, each team votes out one of its own.", v: row(tel("Ana", "Ben", "Cat"), to, box("Ben is out", "bad"))},
+      {h: "Last two go head to head", p: "Five questions each. Most right answers takes the pot. If it's level, it's sudden death.", say: "When two people are left, they get five questions each. The winner takes every point the group banked all game.", v: row(box("Ana", "on"), `<span class="hv-or">vs</span>`, box("Cat", "on"), to, box("The pot", "gold"))}
+    ],
+    links: [
+      {h: "Every word joins the next", p: "Each word makes a phrase with the word below it: snowball, then ballroom.", say: "This is a ladder of words. Each one goes with the next to make a word or phrase you know. Snow, ball. Ball, room.", v: row(stack(word("SNOW", 4), word("BALL", 4), word("ROOM", 4)))},
+      {h: "Pick the top or the bottom", p: "On your turn, choose the next hidden word from the top or from the bottom, then make one guess.", say: "You always work in from an end. Tell me top or bottom, look at the word next to it, and give me one guess as a team.", v: row(stack(word("SNOW", 4), word("BALL", 1), word("ROOM", 0), word("SERVICE", 7)))},
+      {h: "Fewer letters, more points", p: "A word is worth 10 points for every letter still hidden. Guess wrong or run out of time and it's the other team's turn.", say: "Guess early for big points. If you're wrong, another letter appears and the other team gets a go.", v: row(word("BALL", 1), to, box("30", "gold"))}
+    ],
+    hive: [
+      {h: "Think like the crowd", p: "The answers are the most popular ones, not the cleverest ones. The more popular, the more points.", say: "Don't be clever. Say what most people would say.", v: row(stack(box("1 Towel · 34", "on"), box("2 Sunscreen · 25"), box("3 Umbrella · 12")))},
+      {h: "Start with a face-off", p: "One player from each team. The best answer wins the choice of who plays the board.", say: "Send one player up from each team. First to call out answers first, and whoever has the higher answer decides which team plays.", v: row(box("Team Blue", "on"), `<span class="hv-or">vs</span>`, box("Team Coral", "on"))},
+      {h: "Three strikes and they can steal", p: "Name answers one at a time. After three misses, the other team gets one guess to take all the points.", say: "Your team takes turns, no helping. Three misses and the other side can huddle and steal everything with one good answer.", v: row(box("Miss", "bad"), box("Miss", "bad"), box("Miss", "bad"), to, box("Steal", "gold"))}
+    ],
+    sub: [
+      {h: "You have three breaths", p: `A question comes up. Type your answer on ${phone}. Small spelling mistakes are fine.`, say: own ? "Everyone answers at the same time on their own phone. Don't worry about spelling, it fixes small typos." : "The phone goes round. When it's yours, you have a few seconds to type an answer, then pass it on.", v: row(tel("Biggest shark?", "Whale shark"), to, lungs(3))},
+      {h: "Wrong? Grab an air tank", p: "You're safe if nobody else grabs the same tank and it isn't punctured. Otherwise you lose a breath.", say: "If you miss, you pick a numbered tank. If somebody else picked the same one, you both lose a breath.", v: row(box("1"), box("2", "bad"), box("3"), to, lungs(2))},
+      {h: "Right? Puncture one", p: "Everyone who got it right secretly picks a tank to puncture. The most-picked tank bursts.", say: "If you got it right, you get to be mean. Guess which tank they'll grab and pop it.", v: row(box("1"), box("2", "on"), box("3"), to, box("Burst", "bad"))},
+      {h: "Race to the surface", p: "Out of breath? Two right answers in a row bring you back. At the end, five questions decide who surfaces first. Kick harder for more risk.", say: "Nobody is ever fully out. In the last part you choose how hard to swim. Get it right and you shoot up, get it wrong and you sink half as far.", v: row(box("10 m"), box("20 m"), box("30 m", "on"), to, box("Surface", "gold"))}
+    ],
+    bp: [
+      {h: "Every answer is a number", p: "Nobody expects you to know it. Type your best guess on your phone.", say: "You won't know most of these, and that's the point. Just get as close as you can.", v: row(tel("Keys on a piano?", "90"))},
+      {h: "Closest guesses score", p: "3 points for the closest, then 2, then 1. Get it exactly right for 2 extra.", say: "Too high or too low doesn't matter, only how close you are. Dead on gets you five points.", v: row(box("90 · +3", "on"), box("88", "gold"), box("80 · +2"), box("120 · +1"))}
+    ],
+    wb: [
+      {h: "A strange word appears", p: "It's a real word that hardly anyone knows. Write a fake meaning on your phone that sounds true.", say: "The word is real. You're making up what it means. Make it sound like a dictionary, not a joke, or nobody will fall for it.", v: row(box("Zarf", "gold"), to, tel("A small", "wooden boat"))},
+      {h: "Find the real meaning", p: "All the fakes are mixed in with the real one. Vote for the one you believe.", say: "I'll read them all out. One is real and the rest are yours. Try to keep a straight face when I read your one.", v: row(stack(box("A small wooden boat"), box("A holder for a hot cup", "on"), box("A kind of fern")))},
+      {h: "Score by being right, or sneaky", p: "2 points for finding the real one. 1 point for every person your fake fools.", say: "So there are two ways to win: know your words, or be a very good liar.", v: row(box("Found it · +2", "on"), box("Fooled 3 people · +3", "gold"))}
+    ],
+    ha: [
+      {h: "Everyone gets the same prompt", p: "Type the funniest answer you can on your phone. Short usually wins.", say: "You all get the same silly prompt. There's no right answer, just make us laugh.", v: row(tel("Bad perfume name", "Eau No"))},
+      {h: "Vote for the best one", p: "Nobody knows who wrote what. You can't vote for yourself.", say: "I'll read them all out, then you pick your favourite. No giving away which one is yours.", v: row(stack(box("Eau No", "on"), box("Wet Dog"), box("Uncle Steve")))},
+      {h: "Votes are points", p: "1 point for every vote, and 2 more if yours is the favourite.", say: "Every vote is a point, and the favourite gets a bonus.", v: row(box("3 votes"), to, box("+5", "gold"))}
+    ],
+    sk: [
+      {h: "Everyone draws the same thing", p: "Look at your phone, keep it secret, and draw it with your finger.", say: "Don't show anyone your phone and don't say what you're drawing. It doesn't have to be good. Bad drawings are better.", v: row(doodle(crab), doodle(crab), doodle(crab))},
+      {h: "Except one of you", p: "One person got something slightly different. They don't know it's them. It could be you.", say: "Three people drew a crab and one drew a spider. That person thinks they're normal. If your drawing looks wrong, start worrying.", v: row(doodle(crab), doodle(crab), `<span class="hv-odd">${doodle(spider)}</span>`)},
+      {h: "Spot the odd one", p: "2 points for finding them. The odd one gets 1 point for each player they fool.", say: "Each of you explains your drawing without naming it, then everyone votes. If you think it's you, vote for yourself.", v: row(box("Spotted · +2", "on"), box("Fooled 2 · +2", "gold"))}
+    ],
+    ww: [
+      {h: "Who would do it?", p: "A question comes up. Pick the person here who fits it best.", say: "Something like \"Who would get lost in their own town?\" Pick a friend on your phone. You can pick yourself.", v: row(tel("Who would cry at an advert?", "Ben"))},
+      {h: "Think like the room", p: "2 points if you picked the same person as the biggest group.", say: "You're not saying who you think it is. You're guessing who everyone else will say.", v: row(box("Ben · 4", "gold"), box("Ana · 1"), box("Cat · 1"))}
+    ]
+  };
+})();
+window.How = (() => {
+  // `sync` is the hub's shared pointer: {g, i} while a slideshow is on, null when it isn't
+  const dlg = document.createElement("dialog"); dlg.id = "howdlg"; dlg.setAttribute("aria-labelledby", "how-h"); document.body.append(dlg);
+  let on = null, set = null;
+  const slide = x => { const s = HOW[x.g][x.i]; return `<div class="how-v" aria-hidden="true">${s.v}</div><h2 id="how-h">${s.h}</h2><p>${s.p}</p>`; };
+  const dots = x => `<div class="how-dots" aria-hidden="true">${HOW[x.g].map((_, i) => `<i class="${i === x.i ? "on" : ""}"></i>`).join("")}</div>`;
+  const valid = x => x && HOW[x.g]?.[x.i] ? x : null;
+  function host(x, tvOpen) {
+    if (!x) { if (dlg.open) dlg.close(); return; }
+    const n = HOW[x.g].length, last = x.i === n - 1; dlg.dataset.g = x.g;
+    dlg.innerHTML = `<div class="how-top"><b>How to play ${esc(GAMES[x.g].name)}</b><span>${x.i + 1} of ${n} · ${tvOpen ? "showing on the TV" : "no TV window open, so turn this screen to the room"}</span></div><div class="how-slide">${slide(x)}</div><div class="how-say"><b>Say this</b><p>${HOW[x.g][x.i].say}</p></div><div class="how-nav"><button class="ghost-cta" data-hw="back" ${x.i ? "" : "disabled"}>Back</button><button class="big-cta" data-hw="next">${last ? "Done, let's play" : "Next"}</button></div><button class="how-x" data-hw="close">Close</button>`;
+    if (!dlg.open) dlg.showModal(); dlg.querySelector('[data-hw="next"]').focus();
+  }
+  function tv(x) { let e = $("#howtv"); if (!x) return e?.remove(); if (!e) { e = document.createElement("div"); e.id = "howtv"; document.body.append(e); }
+    const s = x.g + x.i; if (e.dataset.s === s) return; e.dataset.s = s; e.dataset.g = x.g; e.innerHTML = `<div class="how-slide">${slide(x).replace(' id="how-h"', "")}</div>${dots(x)}`; }
+  const move = d => { const n = on.i + d; set(n < 0 ? on : HOW[on.g][n] ? {g: on.g, i: n} : null); };
+  dlg.addEventListener("click", e => { const a = e.target.closest("button")?.dataset.hw; if (a === "back") move(-1); if (a === "next") move(1); if (a === "close") set(null); });
+  dlg.addEventListener("cancel", e => { e.preventDefault(); set(null); });
+  dlg.addEventListener("keydown", e => { if (e.key === "ArrowRight") move(1); if (e.key === "ArrowLeft") move(-1); });
+  document.addEventListener("click", e => { const b = e.target.closest?.("[data-how]"); if (b && HOW[b.dataset.how]) set({g: b.dataset.how, i: 0}); });
+  return {
+    init: f => { set = f; }, on: () => on,
+    show(view, x, tvOpen) { on = valid(x); if (view === "host") host(on, tvOpen); else if (view === "screen") tv(on); },
+    button: g => `<button class="howbtn" data-how="${g}">How to play</button>`
+  };
 })();
 /* ================= Low Air: divers answer in turn on one passed phone; wrong answers cost air ================= */
 const LS_SUB = "sub-state-v1", SUB_ROUNDS = [5, 8, 12], RISE_Q = 5, MAX_DIVERS = 20, PASS = 3000, GRACE = 1500;
@@ -5137,8 +5256,8 @@ window.SUB = (() => {
   /* host */
   const turnText = () => S.own && !S.hold ? `Everyone answers on their own phone. ${got()} of ${need().length} in. It moves on when everyone has answered.` : S.hold ? "Paused. Click <b>Carry on</b> when you're ready." : `Pass the phone to <b>${esc(who()?.name)}</b>. It moves on by itself after each answer.`;
   function guide() {
-    const t = {lobby: S.own ? "Players join by scanning the code on the TV, or you can type names. Then click <b>Start the dive</b>." : "Type each player's name. Open this link on your phone, tap <b>Pass-around phone</b> and lock it to that page, then click <b>Start the dive</b>.", ask: turnText(), asked: S.risk.length ? "Click the blue button. Everyone who missed it has to grab a tank." : "Nobody missed it. Click the blue button.", tank: turnText(), tanked: "Read out who lost air, then click the blue button.", riseIntro: "Last part: five questions to reach the surface. Click the blue button.", rise: turnText(), risen: "See who moved, then click the blue button.", over: "That's the game. Play again, or click <b>All games</b>."}[S.phase];
-    return `<div class="nowbar" role="status"><span>Do this now</span><p>${t}</p></div>`;
+    const t = {lobby: S.own ? "Players join by scanning the code on the TV, or you can type names. Then click <b>Start the dive</b>." : "Type each player's name. Open this link on your phone, tap <b>Pass-around phone</b> and lock it to that page, then click <b>Start the dive</b>.", ask: turnText(), asked: S.risk.length ? "Click the big button. Everyone who missed it has to grab a tank." : "Nobody missed it. Click the big button.", tank: turnText(), tanked: "Read out who lost air, then click the big button.", riseIntro: "Last part: five questions to reach the surface. Click the big button.", rise: turnText(), risen: "See who moved, then click the big button.", over: "That's the game. Play again, or click <b>All games</b>."}[S.phase];
+    return `<div class="nowbar" role="status"><span>Do this now</span><p>${t}</p>${S.phase === "lobby" ? How.button("sub") : ""}</div>`;
   }
   const bar = () => `<div class="hbar"><div class="rd">Low Air<small>${S.phase === "lobby" ? "Setup" : /^ris/.test(S.phase) ? `To the surface${S.round ? `, ${S.round} of ${RISE_Q}` : ""}` : S.phase === "over" ? "Game over" : `Question ${S.round} of ${S.rounds}`}</small></div>${isOpen() ? `<div class="clock run"><span class="ledwin"><b class="led" id="subtime">${mmss(left())}</b></span><span class="st">${S.hold ? "Paused" : S.own ? "Answered" : passing() ? "Passing" : esc(who()?.name || "")}<br>${S.own ? got() : S.turn + 1} of ${S.own ? need().length : S.order.length}</span></div>` : ""}<span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn" data-s="undo" ${undo.length ? "" : "disabled"}>Undo</button>${S.phase !== "lobby" ? `<button class="tbtn danger" data-s="lobby">Setup</button>` : ""}<button class="tbtn danger" data-s="startOver" title="Clears scores and goes back to setup. Names stay.">Start over</button></div>`;
   const tapFor = () => { const l = S.own && isOpen() ? need().filter(p => !answered(p.id) && !Phones.has("sub", p.id)) : []; return l.length ? `<div class="tapfor"><p class="note">No phone connected. Ask them out loud and tap for them${S.phase === "rise" ? " (counts as a 10 metre kick)" : ""}:</p>${l.map(p => `<div><span>${esc(p.name)}</span><span>${(S.phase === "tank" ? Array.from({length: DiveRules.tanks(S.risk)}, (_, i) => [i, i + 1, "Tank " + (i + 1)]) : [["right", "Right", "Right answer"], ["wrong", "Wrong", "Wrong answer"]]).map(([v, t, l]) => `<button class="pick" data-s="tap" data-id="${esc(p.id)}" data-c="${v}" aria-label="${l} for ${esc(p.name)}">${t}</button>`).join("")}</span></div>`).join("")}</div>` : ""; };
@@ -5239,7 +5358,7 @@ window.SUB = (() => {
   }, 200);
   return {
     show(v) { curView = v; lastPhase = null; if (v === "host" && !loaded) { (lsGet("sub-used") || []).forEach(x => used.add(x)); GEN = lsGet("sub-gen") || []; fetch("mc.json").then(r => r.json()).then(r => { MC = r; DICT = null; loaded = true; render(); }).catch(() => toast("Couldn't load the questions.")); } render(); if (!connected) { connected = true; connect(v); } },
-    hide() { if (curView === "host" && isOpen()) act("pause"); curView = ""; app.innerHTML = ""; FX.stopConfetti(); },
+    hide() { if (curView === "host" && isOpen()) act("pause"); curView = ""; app.innerHTML = ""; FX.stopConfetti(true); },
     seats: () => S.ps.filter(p => p.name.trim()).map(p => ({id: p.id, name: p.name})), lobby: () => S.phase === "lobby", addSeat, card, input,
     render, act, clock: () => isOpen() && S.endsAt && !passing() ? {key: S.k, left: left()} : null, timedOut: () => false, resume: () => !["lobby", "over"].includes(S.phase), get S() { return S; }
   };
@@ -5259,7 +5378,7 @@ function roundGame({slot, title, data, fresh, phases, onTick}) {
   G.startOver = () => { G.S = {...base(G.S), rev: G.S.rev}; G.commit(); };
   G.arm = (b, text) => { if (b.dataset.armed) return true; b.dataset.armed = 1; b.textContent = text; setTimeout(() => { if (b.isConnected) G.render(); }, 2500); return false; };
   G.board = (pts) => `<table class="ptable"><thead><tr><th>Player</th><th class="n">This round</th><th class="n">Total</th></tr></thead><tbody>${[...G.S.players].sort((a, b) => b.score - a.score).map(p => `<tr><td>${esc(p.name)}</td><td class="n">${pts && pts[p.id] != null ? "+" + pts[p.id] : ""}</td><td class="n">${p.score}</td></tr>`).join("")}</tbody></table>`;
-  G.frame = (guide, main, side) => `<div class="host"><div class="hbar"><div class="rd">${title}<small>${G.S.phase === "lobby" ? "Setup" : G.S.phase === "over" ? "Final scores" : `Round ${G.S.round} of ${G.S.rounds}`}</small></div><span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn danger" data-rg="startOver" title="Clears scores and goes back to setup. Players stay.">Start over</button></div><div class="nowbar" role="status"><span>Do this now</span><p>${guide}</p></div><div class="hgrid"><div class="panel">${main}</div><div class="panel">${side}</div></div></div>`;
+  G.frame = (guide, main, side) => `<div class="host"><div class="hbar"><div class="rd">${title}<small>${G.S.phase === "lobby" ? "Setup" : G.S.phase === "over" ? "Final scores" : `Round ${G.S.round} of ${G.S.rounds}`}</small></div><span class="sp"></span><button class="tbtn" data-go="home">All games</button><a class="tbtn" href="${Hub.url}#screen" target="_blank" rel="noopener" style="text-decoration:none">Open TV window ↗</a><button class="tbtn danger" data-rg="startOver" title="Clears scores and goes back to setup. Players stay.">Start over</button></div><div class="nowbar" role="status"><span>Do this now</span><p>${guide}</p>${G.S.phase === "lobby" ? How.button(slot) : ""}</div><div class="hgrid"><div class="panel">${main}</div><div class="panel">${side}</div></div></div>`;
   G.players = () => G.S.players.length ? `<div class="histlist" style="max-height:none">${G.S.players.map(p => `<div><span>${esc(p.name)}</span><span>${window.Phones?.has(slot, p.id) ? "phone connected" : "no phone"} <button class="pick" data-rg="remove" data-id="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">Remove</button></span></div>`).join("")}</div>` : `<p class="note">Nobody yet. Players go to the player link and type the code on the TV.</p>`;
   G.settings = () => `<div class="setg"><label>Rounds<select class="fld" data-rgset="rounds">${[5, 8, 10, 15].map(n => `<option ${G.S.rounds === n ? "selected" : ""}>${n}</option>`).join("")}</select></label><label>Seconds to answer<select class="fld" data-rgset="sec">${[20, 30, 45, 60, 90].map(n => `<option ${G.S.sec === n ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>`;
   G.dots = ids => `<div class="votesin">${G.S.players.map(p => `<i class="${ids.includes(p.id) ? "on" : ""}" title="${esc(p.name)}"></i>`).join("")}<span>${ids.length} of ${G.S.players.length} in</span></div>`;
@@ -5279,7 +5398,7 @@ function roundGame({slot, title, data, fresh, phases, onTick}) {
   setInterval(() => { if (!view) return; const el = $("#rgtime"); if (el) el.textContent = mmss(G.left()); $("#rgclock")?.classList.toggle("low", G.S.endsAt && G.left() <= 5000); if (view === "host") onTick?.(); }, 200);
   G.api = {
     show(v) { view = v; lastPhase = null; if (v === "host" && !bank.length) fetch(data).then(r => r.json()).then(r => { bank = r; G.render(); }).catch(() => toast("Couldn't load the questions.")); G.render(); },
-    hide() { view = ""; app.innerHTML = ""; FX.stopConfetti(); },
+    hide() { view = ""; app.innerHTML = ""; FX.stopConfetti(true); },
     render: () => G.render(), get S() { return G.S; },
     seats: () => G.S.players.map(p => ({id: p.id, name: p.name})), lobby: () => G.S.phase === "lobby",
     addSeat: name => { if (G.S.players.length >= 24) return null; const p = {id: uid(), name, score: 0}; G.S.players.push(p); G.commit(); return p.id; },
@@ -5354,41 +5473,158 @@ window.WB = (() => {
   const G = roundGame({slot: "wb", title: "Word Bluff", data: "words.json", fresh: k => ({sec: k?.sec || 60, word: null, fakes: {}, opts: [], votes: {}, knew: [], res: null}), onTick: () => { const S = G.S; if ((S.phase === "write" || S.phase === "vote") && now() > S.endsAt + 800) advance(); },
     phases: {host, tv, act(a) { if (a === "start") start(); if (a === "advance") advance(); if (a === "next") next(); }}});
   const writers = () => G.S.players.filter(p => G.S.fakes[p.id] != null).map(p => p.id), voters = () => G.S.players.filter(p => !G.S.knew.includes(p.id));
-  function write() { const S = G.S, r = G.draw(); Object.assign(S, {word: {w: r[0], d: r[1]}, fakes: {}, opts: [], votes: {}, knew: [], res: null, phase: "write"}); G.timer(S.sec); G.commit(); }
+  function write() { const S = G.S, r = G.draw(); Object.assign(S, {word: {title: r[0], text: r[1]}, fakes: {}, opts: [], votes: {}, knew: [], res: null, phase: "write"}); G.timer(S.sec); G.commit(); }
   function start() { if (G.S.players.length < 2) return toast("Word Bluff needs at least two players."); if (!G.ready()) return toast("Words are still loading."); G.S.players.forEach(p => p.score = 0); G.S.round = 1; write(); }
   function advance() { const S = G.S;
-    if (S.phase === "write") { S.knew = R.knew(S.word.d, S.fakes); S.opts = R.options(S.word.d, S.fakes, Math.random); S.phase = "vote"; G.timer(VOTE_SEC); return G.commit(); }
+    if (S.phase === "write") { S.knew = R.knew(S.word.text, S.fakes); S.opts = R.options(S.word.text, S.fakes, Math.random); S.phase = "vote"; G.timer(VOTE_SEC); return G.commit(); }
     if (S.phase === "vote") { S.res = R.score(S.opts, S.votes, S.knew); for (const p of S.players) p.score += S.res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); } }
   function next() { const S = G.S; if (S.round >= S.rounds) { S.phase = "over"; S.endsAt = 0; return G.commit(); } S.round++; write(); }
   const optText = o => o.by ? o.by.map(G.nm).join(" and ") : "The real meaning";
   function host() {
     const S = G.S, top = [...S.players].sort((a, b) => b.score - a.score)[0];
     if (S.phase === "lobby") return G.frame(S.players.length > 1 ? "When everyone's in, click <b>Start Word Bluff</b>." : "Players go to the player link on their phones and type the code on the TV.", `<h3>Word Bluff</h3><p class="note">The TV shows a rare real word. Everyone writes a believable fake meaning on their phone. Then everyone votes for the one they think is real. 2 points for finding it, 1 for every friend your fake fools.</p>${G.settings()}<button class="big-cta" data-rg="start" ${S.players.length > 1 ? "" : "disabled"}>${S.players.length > 1 ? "Start Word Bluff" : "Needs two players"}</button>`, `<h3>Players <small>${S.players.length} joined</small></h3>${G.players()}`);
-    if (S.phase === "write") return G.frame("Read the word out loud. Everyone writes a fake meaning on their phone.", `<div class="qcard"><p class="q">${esc(S.word.w)}</p><p class="a"><span>Real meaning</span><b>${esc(S.word.d)}</b></p></div>${G.dots(writers())}<button class="big-cta" data-rg="advance">Move on to voting</button>`, G.board());
-    if (S.phase === "vote") return G.frame("Read every meaning out loud. Everyone votes on their phone for the real one.", `<h3>${esc(S.word.w)}</h3><ol class="wbopts">${S.opts.map(o => `<li>${esc(o.text)} <small>${esc(optText(o))}</small></li>`).join("")}</ol>${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="advance">Show the answer</button>`, G.board());
-    if (S.phase === "reveal") return G.frame("Read out who fooled whom, then go on.", `<h3>${esc(S.word.w)}: ${esc(S.word.d)}</h3>${S.knew.length ? `<p class="note">${S.knew.map(G.nm).map(esc).join(", ")} knew it already (+2).</p>` : ""}<button class="big-cta" data-rg="next">${S.round >= S.rounds ? "See the final scores" : "Next word"}</button>`, G.board(S.res));
+    if (S.phase === "write") return G.frame("Read the word out loud. Everyone writes a fake meaning on their phone.", `<div class="qcard"><p class="q">${esc(S.word.title)}</p><p class="a"><span>Real meaning</span><b>${esc(S.word.text)}</b></p></div>${G.dots(writers())}<button class="big-cta" data-rg="advance">Move on to voting</button>`, G.board());
+    if (S.phase === "vote") return G.frame("Read every meaning out loud. Everyone votes on their phone for the real one.", `<h3>${esc(S.word.title)}</h3><ol class="wbopts">${S.opts.map(o => `<li>${esc(o.text)} <small>${esc(optText(o))}</small></li>`).join("")}</ol>${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="advance">Show the answer</button>`, G.board());
+    if (S.phase === "reveal") return G.frame("Read out who fooled whom, then go on.", `<h3>${esc(S.word.title)}: ${esc(S.word.text)}</h3>${S.knew.length ? `<p class="note">${S.knew.map(G.nm).map(esc).join(", ")} knew it already (+2).</p>` : ""}<button class="big-cta" data-rg="next">${S.round >= S.rounds ? "See the final scores" : "Next word"}</button>`, G.board(S.res));
     return G.frame(`<b>${esc(top?.name || "")}</b> wins. Play again, or pick another game.`, `<h3>${esc(top?.name || "")} wins</h3><button class="big-cta" data-rg="start">Play again</button>`, G.board());
   }
   function tv() {
     const S = G.S, head = (t, ids) => `<div class="subtop"><div class="kicker">${t}</div>${G.clockTV()}<div class="kicker">${ids ? G.dots(ids) : ""}</div></div>`;
     if (S.phase === "lobby") return G.tvFrame(`<div class="hero"><div class="kicker">Fake it till they believe it</div><div class="huge">Word <span class="lit-cyan">Bluff</span></div><div class="sub">${S.players.length ? `<b>${S.players.length}</b> joined: ${S.players.map(p => esc(p.name)).join(", ")}` : "Join on your phone"}</div></div>`);
-    if (S.phase === "write") return G.tvFrame(`<div class="hero"><div class="huge">${esc(S.word.w)}</div><div class="sub">What does it mean? Write a fake meaning on your phone that sounds real.</div></div>`, head(`Word ${S.round} of ${S.rounds}`, writers()));
-    if (S.phase === "vote") return G.tvFrame(`<div class="wbword">${esc(S.word.w)}</div><ol class="wbtv">${S.opts.map(o => `<li>${esc(o.text)}</li>`).join("")}</ol><div class="sub center">Vote on your phone for the real meaning</div>`, head(`Word ${S.round} of ${S.rounds}`, Object.keys(S.votes)));
-    if (S.phase === "reveal") return G.tvFrame(`<div class="wbword">${esc(S.word.w)}</div><ol class="wbtv rev">${S.opts.map((o, i) => { const who = Object.entries(S.votes).filter(([, v]) => v === i).map(([id]) => G.nm(id)); return `<li class="${o.by ? "" : "real"}">${esc(o.text)}<small>${o.by ? `Fake by ${esc(optText(o))}` : "The real meaning"}${who.length ? ` · picked by ${who.map(esc).join(", ")}` : ""}</small></li>`; }).join("")}</ol>`, head(`Word ${S.round} of ${S.rounds}`));
+    if (S.phase === "write") return G.tvFrame(`<div class="hero"><div class="huge">${esc(S.word.title)}</div><div class="sub">What does it mean? Write a fake meaning on your phone that sounds real.</div></div>`, head(`Word ${S.round} of ${S.rounds}`, writers()));
+    if (S.phase === "vote") return G.tvFrame(`<div class="wbword">${esc(S.word.title)}</div><ol class="wbtv ${crowd(S.opts.length)}">${S.opts.map(o => `<li>${esc(o.text)}</li>`).join("")}</ol><div class="sub center">Vote on your phone for the real meaning</div>`, head(`Word ${S.round} of ${S.rounds}`, Object.keys(S.votes)));
+    if (S.phase === "reveal") return G.tvFrame(`<div class="wbword">${esc(S.word.title)}</div><ol class="wbtv rev ${crowd(S.opts.length)}">${S.opts.map((o, i) => { const who = Object.entries(S.votes).filter(([, v]) => v === i).map(([id]) => G.nm(id)); return `<li class="${o.by ? "" : "real"}">${esc(o.text)}<small>${o.by ? `Fake by ${esc(optText(o))}` : "The real meaning"}${who.length ? ` · picked by ${who.map(esc).join(", ")}` : ""}</small></li>`; }).join("")}</ol>`, head(`Word ${S.round} of ${S.rounds}`));
     const top = [...S.players].sort((a, b) => b.score - a.score);
     return G.tvFrame(`<div class="hero"><div class="kicker">Best bluffer</div><div class="huge lit-gold">${esc(top[0]?.name || "")}</div><div class="sub">${top.map(p => `${esc(p.name)} ${p.score}`).join(" · ")}</div></div>`);
   }
   return {...G.api,
     card(id) { const S = G.S, w = (h, p) => ({t: "wait", h, p});
       if (S.phase === "lobby") return w("You're in", "Word Bluff starts soon.");
-      if (S.phase === "write") return {t: "text", k: S.k, h: `Make up a meaning for "${S.word.w}"`, p: "Make it sound real. Short is good.", max: 80, done: S.fakes[id] != null, left: G.left()};
+      if (S.phase === "write") return {t: "text", k: S.k, h: `Make up a meaning for "${S.word.title}"`, p: "Make it sound real. Short is good.", max: 80, done: S.fakes[id] != null, left: G.left()};
       if (S.phase === "vote") { if (S.knew.includes(id)) return w("You knew it", "That's the real meaning. +2 points. Sit back while the others vote.");
-        return {t: "choose", k: S.k, h: `Which is the real meaning of "${S.word.w}"?`, opts: S.opts.map((o, i) => [String(i), o.text]).filter((_, i) => !S.opts[i].by?.includes(id)), done: S.votes[id] != null, left: G.left()}; }
-      if (S.phase === "reveal") return w(S.word.d, S.res[id] ? `+${S.res[id]} points this round.` : "No points this round.");
+        return {t: "choose", k: S.k, h: `Which is the real meaning of "${S.word.title}"?`, opts: S.opts.map((o, i) => [String(i), o.text]).filter((_, i) => !S.opts[i].by?.includes(id)), done: S.votes[id] != null, left: G.left()}; }
+      if (S.phase === "reveal") return w(S.word.text, S.res[id] ? `+${S.res[id]} points this round.` : "No points this round.");
       return w("Game over", "Look at the TV."); },
     input(id, m) { const S = G.S; if (G.view !== "host" || m.k !== S.k || !G.P(id)) return;
       if (S.phase === "write" && S.fakes[id] == null) { const t = String(m.text ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 80); if (!t) return; S.fakes[id] = t; if (S.players.every(p => S.fakes[p.id] != null)) return advance(); return G.commit(); }
       if (S.phase === "vote" && S.votes[id] == null && !S.knew.includes(id)) { const i = Number(m.pick); if (!Number.isInteger(i) || !S.opts[i] || S.opts[i].by?.includes(id)) return; S.votes[id] = i; if (voters().every(p => S.votes[p.id] != null)) return advance(); G.commit(); } }
+  };
+})();
+/* setup screen and final screens are the same for all three */
+function partyGame(o) {
+  const G = roundGame(o), least = 3;
+  G.top = () => [...G.S.players].sort((a, b) => b.score - a.score);
+  G.begin = first => { if (G.S.players.length < least) return toast(`${o.title} needs at least three players.`); if (!G.ready()) return toast("Still loading. Try again in a second."); G.S.players.forEach(p => p.score = 0); G.S.round = 1; first(); };
+  G.finish = res => { const S = G.S; S.res = res; for (const p of S.players) p.score += res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); };
+  G.next = again => { const S = G.S; if (S.round >= S.rounds) { S.phase = "over"; S.endsAt = 0; return G.commit(); } S.round++; again(); };
+  G.lobbyHost = about => { const S = G.S, ok = S.players.length >= least; return G.frame(ok ? `When everyone's in, click <b>Start ${o.title}</b>.` : "Players go to the player link on their phones and type the code on the TV. You need at least three.", `<h3>${o.title}</h3><p class="note">${about}</p>${G.settings()}<button class="big-cta" data-rg="start" ${ok ? "" : "disabled"}>${ok ? `Start ${o.title}` : "Needs three players"}</button>`, `<h3>Players <small>${S.players.length} joined</small></h3>${G.players()}`); };
+  G.overHost = () => G.frame(`<b>${esc(G.top()[0]?.name || "")}</b> wins. Play again, or pick another game.`, `<h3>${esc(G.top()[0]?.name || "")} wins</h3><button class="big-cta" data-rg="start">Play again</button>`, G.board());
+  G.nextBtn = () => `<button class="big-cta" data-rg="next">${G.S.round >= G.S.rounds ? "See the final scores" : "Next round"}</button>`;
+  G.head = ids => `<div class="subtop"><div class="kicker">Round ${G.S.round} of ${G.S.rounds}</div>${G.clockTV()}<div class="kicker">${ids ? G.dots(ids) : ""}</div></div>`;
+  G.lobbyTV = (a, b, line) => G.tvFrame(`<div class="hero"><div class="huge">${a} <span class="lit-cyan">${b}</span></div><div class="sub">${G.S.players.length ? `<b>${G.S.players.length}</b> joined: ${G.S.players.map(p => esc(p.name)).join(", ")}` : line}</div></div>`);
+  G.overTV = line => G.tvFrame(`<div class="hero"><div class="sub">${line}</div><div class="huge lit-gold">${esc(G.top()[0]?.name || "")}</div><div class="sub">${G.top().map(p => `${esc(p.name)} ${p.score}`).join(" · ")}</div></div>`);
+  G.wait = (h, p) => ({t: "wait", h, p});
+  G.ptsCard = (id, h) => G.wait(h, G.S.res?.[id] ? `+${G.S.res[id]} points this round.` : "No points this round.");
+  return G;
+}
+// Answers on the TV: more columns and smaller type as the crowd grows, so 24 still fit
+const crowd = n => n > 12 ? "c3" : n > 6 ? "c2" : "";
+const VOTE_TIME = 30;
+
+window.HA = (() => {
+  const G = partyGame({slot: "ha", title: "Last Laugh", data: "laugh.json", fresh: k => ({sec: k?.sec || 60, rounds: k?.rounds || 5, prompt: {text: ""}, ans: {}, order: [], votes: {}, res: null}), onTick: () => { const S = G.S; if (["write", "vote"].includes(S.phase) && now() > S.endsAt + 800) go(); },
+    phases: {host, tv, act(a) { if (a === "start") G.begin(ask); if (a === "go") go(); if (a === "next") G.next(ask); }}});
+  function ask() { Object.assign(G.S, {prompt: {text: G.draw()}, ans: {}, order: [], votes: {}, res: null, phase: "write"}); G.timer(G.S.sec); G.commit(); }
+  function go() { const S = G.S;
+    if (S.phase === "write") { S.order = Object.keys(S.ans).filter(G.P).sort(() => Math.random() - .5); if (S.order.length < 2) return G.finish({}); S.phase = "vote"; G.timer(VOTE_TIME); return G.commit(); }
+    if (S.phase === "vote") G.finish(PartyRules.laugh(S.votes)); }
+  const votes = id => Object.values(G.S.votes).filter(v => v === id).length, ranked = () => [...G.S.order].sort((a, b) => votes(b) - votes(a));
+  function host() { const S = G.S;
+    if (S.phase === "lobby") return G.lobbyHost("Everyone gets the same silly prompt and types the funniest answer they can. Then everyone votes for a favourite, without knowing who wrote it. A point for every vote, and 2 more for the favourite.");
+    if (S.phase === "write") return G.frame("Read the prompt out loud. Everyone types a funny answer on their phone.", `<div class="qcard"><p class="q">${esc(S.prompt.text)}</p></div>${G.dots(Object.keys(S.ans))}<button class="big-cta" data-rg="go">Move on to voting</button>`, G.board());
+    if (S.phase === "vote") return G.frame("Read every answer out loud, in your best voice. Then everyone votes on their phone.", `<h3>${esc(S.prompt.text)}</h3><ol class="wbopts">${S.order.map(id => `<li>${esc(S.ans[id])}</li>`).join("")}</ol>${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="go">Show the votes</button>`, G.board());
+    if (S.phase === "reveal") return G.frame("Read out who wrote the favourite, then go on.", `<h3>${esc(S.prompt.text)}</h3><ol class="wbopts">${ranked().map(id => `<li>${esc(S.ans[id])} <small>${esc(G.nm(id))} · ${votes(id)} vote${votes(id) === 1 ? "" : "s"}</small></li>`).join("") || "<li>Not enough answers this time</li>"}</ol>${G.nextBtn()}`, G.board(S.res));
+    return G.overHost(); }
+  function tv() { const S = G.S, word = `<div class="subq">${esc(S.prompt.text)}</div>`;
+    if (S.phase === "lobby") return G.lobbyTV("Last", "Laugh", "Join on your phone");
+    if (S.phase === "write") return G.tvFrame(`${word}<div class="sub center">Type your funniest answer on your phone</div>`, G.head(Object.keys(S.ans)));
+    if (S.phase === "vote") return G.tvFrame(`${word}<ol class="wbtv ${crowd(S.order.length)}">${S.order.map(id => `<li>${esc(S.ans[id])}</li>`).join("")}</ol>`, G.head(Object.keys(S.votes)));
+    if (S.phase === "reveal") { const top = votes(ranked()[0]); return G.tvFrame(`${word}${S.order.length ? `<ol class="wbtv rev ${crowd(S.order.length)}">${ranked().map(id => `<li class="${top && votes(id) === top ? "real" : ""}">${esc(S.ans[id])}<small>${esc(G.nm(id))} · ${votes(id)} vote${votes(id) === 1 ? "" : "s"}</small></li>`).join("")}</ol>` : `<div class="sub center">Not enough answers this time</div>`}`, G.head()); }
+    return G.overTV("The funniest person here"); }
+  return {...G.api,
+    card(id) { const S = G.S;
+      if (S.phase === "lobby") return G.wait("You're in", "Last Laugh starts soon.");
+      if (S.phase === "write") return {t: "text", k: S.k, h: S.prompt.text, p: "Make them laugh. Short is good.", max: 80, done: S.ans[id] != null, left: G.left()};
+      if (S.phase === "vote") return {t: "choose", k: S.k, h: "Which one is funniest?", opts: S.order.map((a, i) => [String(i), S.ans[a]]).filter((_, i) => S.order[i] !== id), done: S.votes[id] != null, left: G.left()};
+      return S.phase === "reveal" ? G.ptsCard(id, "Look at the TV") : G.wait("Game over", "Look at the TV."); },
+    input(id, m) { const S = G.S; if (G.view !== "host" || m.k !== S.k || !G.P(id)) return;
+      if (S.phase === "write" && S.ans[id] == null) { const t = String(m.text ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 80); if (!t) return; S.ans[id] = t; return S.players.every(p => S.ans[p.id] != null) ? go() : G.commit(); }
+      if (S.phase === "vote" && S.votes[id] == null) { const a = S.order[m.pick]; if (!Number.isInteger(m.pick) || !a || a === id) return; S.votes[id] = a; S.players.every(p => S.votes[p.id] != null) ? go() : G.commit(); } }
+  };
+})();
+
+window.SK = (() => {
+  const R = PartyRules, INK_GRACE = 2500; // phones send what they have when time runs out; give it a moment to arrive
+  const G = partyGame({slot: "sk", title: "Odd Sketch", data: "sketch.json", fresh: k => ({sec: k?.sec || 60, rounds: k?.rounds || 5, same: {text: ""}, diff: {text: ""}, odd: null, draws: {}, order: [], votes: {}, res: null}), onTick: () => { const S = G.S; if ((S.phase === "draw" && now() > S.endsAt + INK_GRACE) || (S.phase === "vote" && now() > S.endsAt + 800)) go(); },
+    phases: {host, tv, act(a) { if (a === "start") G.begin(ask); if (a === "go") go(); if (a === "next") G.next(ask); }}});
+  function ask() { const S = G.S, r = G.draw(), f = Math.random() < .5 ? 0 : 1; Object.assign(S, {same: {text: r[f]}, diff: {text: r[1 - f]}, odd: S.players[Math.floor(Math.random() * S.players.length)].id, draws: {}, order: [], votes: {}, res: null, phase: "draw"}); G.timer(S.sec); G.commit(); }
+  function go() { const S = G.S;
+    if (S.phase === "draw") { S.order = Object.keys(S.draws).filter(G.P).sort(() => Math.random() - .5); if (S.order.length < 3 || !S.order.includes(S.odd)) return G.finish({}); S.phase = "vote"; G.timer(VOTE_TIME); return G.commit(); }
+    if (S.phase === "vote") G.finish(R.sketch(S.odd, S.votes)); }
+  // the grid shape that gives the biggest drawings, in TV units (the screen is about 100 by 56)
+  const gridTV = n => { let best = [1, 0]; for (let c = 1; c <= n; c++) { const s = Math.min(90 / c - 1.5, 36 / Math.ceil(n / c) - 5); if (s > best[1]) best = [c, s]; } return `--c:${best[0]};--s:${best[1].toFixed(2)}`; };
+  const pic = (id, cap, cls = "") => `<figure class="${cls}"><svg viewBox="-12 -12 536 536" role="img" aria-label="Drawing by ${esc(G.nm(id))}"><path d="${R.path(G.S.draws[id])}"/></svg><figcaption>${esc(G.nm(id))}${cap ? `<small>${cap}</small>` : ""}</figcaption></figure>`;
+  const picked = id => { const n = Object.values(G.S.votes).filter(v => v === id).length; return `${n} vote${n === 1 ? "" : "s"}`; };
+  const briefs = () => `Everyone drew <b class="lit-cyan">${esc(G.S.same.text)}</b>. <b class="lit-gold">${esc(G.nm(G.S.odd))}</b> got <b class="lit-gold">${esc(G.S.diff.text)}</b>.`;
+  const void_ = () => `Not enough drawings to vote on this time.`;
+  function host() { const S = G.S;
+    if (S.phase === "lobby") return G.lobbyHost("Everyone draws the same thing on their phone, except one person who secretly got something slightly different. Nobody is told who, not even them. Vote for the odd one: 2 points for spotting them, and they get 1 for every player they fool.");
+    if (S.phase === "draw") return G.frame("Tell everyone to draw what's on their phone and keep it secret.", `<div class="qcard"><p class="q">Everyone is drawing</p><p class="a"><span>Only you can see this</span><b>${esc(S.same.text)}, and one ${esc(S.diff.text)}</b></p></div>${G.dots(Object.keys(S.draws))}<button class="big-cta" data-rg="go">Show the drawings</button>`, G.board());
+    if (S.phase === "vote") return G.frame("Ask each artist to explain their drawing without naming it. Then everyone votes for the odd one.", `<h3>Who got something different?</h3><div class="skgrid">${S.order.map(id => pic(id)).join("")}</div>${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="go">Show the answer</button>`, G.board());
+    if (S.phase === "reveal") return G.frame("Read out who was the odd one, then go on.", `<h3>${S.order.length < 3 || !S.order.includes(S.odd) ? void_() : briefs()}</h3>${G.nextBtn()}`, G.board(S.res));
+    return G.overHost(); }
+  function tv() { const S = G.S, wall = rev => `<div class="skwall" style="${gridTV(S.order.length)}">${S.order.map(id => pic(id, rev ? picked(id) : "", rev && id === S.odd ? "odd" : "")).join("")}</div>`;
+    if (S.phase === "lobby") return G.lobbyTV("Odd", "Sketch", "Join on your phone");
+    if (S.phase === "draw") return G.tvFrame(`<div class="hero"><div class="huge">Draw it</div><div class="sub">Look at your phone and keep it secret. One of you got something different, and you won't know if it's you.</div></div>`, G.head(Object.keys(S.draws)));
+    if (S.phase === "vote") return G.tvFrame(`${wall()}<div class="sub center">Who got something different? Vote on your phone</div>`, G.head(Object.keys(S.votes)));
+    if (S.phase === "reveal") return G.tvFrame(S.order.length < 3 || !S.order.includes(S.odd) ? `<div class="subq">${void_()}</div>` : `${wall(true)}<div class="sub center">${briefs()}</div>`, G.head());
+    return G.overTV("Sharpest eye in the room"); }
+  return {...G.api,
+    card(id) { const S = G.S;
+      if (S.phase === "lobby") return G.wait("You're in", "Odd Sketch starts soon.");
+      if (S.phase === "draw") return {t: "draw", k: S.k, h: `Draw ${id === S.odd ? S.diff.text : S.same.text}`, p: "Use a finger. Don't say what it is.", done: S.draws[id] != null, left: G.left()};
+      if (S.phase === "vote") return {t: "choose", k: S.k, h: "Who got something different?", opts: S.order.map((a, i) => [String(i), a === id ? `${G.nm(a)} (me)` : G.nm(a)]), done: S.votes[id] != null, left: G.left()};
+      if (S.phase === "reveal") return G.ptsCard(id, id === S.odd ? "You were the odd one" : `It was ${G.nm(S.odd)}`);
+      return G.wait("Game over", "Look at the TV."); },
+    input(id, m) { const S = G.S; if (G.view !== "host" || m.k !== S.k || !G.P(id)) return;
+      if (S.phase === "draw" && S.draws[id] == null) { if (!R.unpack(m.ink)) return; S.draws[id] = m.ink; return S.players.every(p => S.draws[p.id] != null) ? go() : G.commit(); }
+      if (S.phase === "vote" && S.votes[id] == null) { const a = S.order[m.pick]; if (!Number.isInteger(m.pick) || !a) return; S.votes[id] = a; S.players.every(p => S.votes[p.id] != null) ? go() : G.commit(); } }
+  };
+})();
+
+window.WW = (() => {
+  const G = partyGame({slot: "ww", title: "Who Would", data: "would.json", fresh: k => ({sec: k?.sec || 20, prompt: {text: ""}, order: [], votes: {}, res: null}), onTick: () => { const S = G.S; if (S.phase === "vote" && now() > S.endsAt + 800) go(); },
+    phases: {host, tv, act(a) { if (a === "start") G.begin(ask); if (a === "go") go(); if (a === "next") G.next(ask); }}});
+  function ask() { const S = G.S; Object.assign(S, {prompt: {text: G.draw()}, order: S.players.map(p => p.id), votes: {}, res: null, phase: "vote"}); G.timer(S.sec); G.commit(); }
+  function go() { if (G.S.phase === "vote") G.finish(PartyRules.would(G.S.votes)); }
+  const line = () => `Who would ${esc(G.S.prompt.text)}?`;
+  const tally = () => G.S.order.map(id => [id, Object.values(G.S.votes).filter(v => v === id).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+  function host() { const S = G.S;
+    if (S.phase === "lobby") return G.lobbyHost("A question like \"Who would survive a zombie apocalypse?\" comes up, and everyone picks a friend on their phone. You score 2 for picking the same person as the biggest group, so think like the room.");
+    if (S.phase === "vote") return G.frame("Read the question out loud. Everyone picks a person on their phone.", `<div class="qcard"><p class="q">${line()}</p></div>${G.dots(Object.keys(S.votes))}<button class="big-cta" data-rg="go">Show the votes</button>`, G.board());
+    if (S.phase === "reveal") return G.frame("Ask the winner to defend themselves, then go on.", `<h3>${line()}</h3><ol class="wbopts">${tally().map(([id, n]) => `<li>${esc(G.nm(id))} <small>${n} vote${n === 1 ? "" : "s"}</small></li>`).join("") || "<li>Nobody voted</li>"}</ol>${G.nextBtn()}`, G.board(S.res));
+    return G.overHost(); }
+  function tv() { const S = G.S, q = `<div class="subq">${line()}</div>`;
+    if (S.phase === "lobby") return G.lobbyTV("Who", "Would", "Join on your phone");
+    if (S.phase === "vote") return G.tvFrame(`${q}<div class="sub center">Pick someone on your phone. Match the biggest group to score.</div>`, G.head(Object.keys(S.votes)));
+    if (S.phase === "reveal") { const t = tally().slice(0, 6), top = t[0]?.[1] || 1; return G.tvFrame(`${q}${t.length ? `<div class="wwbars">${t.map(([id, n]) => `<div class="${n === top ? "top" : ""}"><b>${esc(G.nm(id))}</b><span><i style="width:${n / top * 100}%"></i></span><em>${n}</em></div>`).join("")}</div>` : `<div class="sub center">Nobody voted</div>`}`, G.head()); }
+    return G.overTV("Knows you all too well"); }
+  return {...G.api,
+    card(id) { const S = G.S;
+      if (S.phase === "lobby") return G.wait("You're in", "Who Would starts soon.");
+      if (S.phase === "vote") return {t: "choose", k: S.k, h: `Who would ${S.prompt.text}?`, opts: S.order.map((a, i) => [String(i), a === id ? `${G.nm(a)} (me)` : G.nm(a)]), done: S.votes[id] != null, left: G.left()};
+      return S.phase === "reveal" ? G.ptsCard(id, "Look at the TV") : G.wait("Game over", "Look at the TV."); },
+    input(id, m) { const S = G.S; if (G.view !== "host" || S.phase !== "vote" || m.k !== S.k || !G.P(id) || S.votes[id] != null) return; const a = S.order[m.pick]; if (!Number.isInteger(m.pick) || !a) return; S.votes[id] = a; S.players.every(p => S.votes[p.id] != null) ? go() : G.commit(); }
   };
 })();
 /* ================= the shell: picks the view, the game, and runs the countdown ================= */
@@ -5399,6 +5635,9 @@ const GAMES = {
   sub: {name: "Low Air", mod: () => window.SUB, how: "Divers answer trivia. Wrong answers cost air. Race to the surface.", who: "2 to 20 players", phones: "One phone, passed around"}
 };
 if (window.BP) GAMES.bp = {name: "Ballpark", mod: () => window.BP, how: "A question with a number for an answer. Closest guess wins.", who: "1 to 24 players", phones: "Everyone guesses on their own phone"};
+if (window.HA) GAMES.ha = {name: "Last Laugh", mod: () => window.HA, how: "One silly prompt. Write the funniest answer, then vote for the best.", who: "3 to 24 players", phones: "Everyone writes and votes on their own phone"};
+if (window.SK) GAMES.sk = {name: "Odd Sketch", mod: () => window.SK, how: "Everyone draws the same thing, except one person who got something different. Spot them.", who: "3 to 24 players", phones: "Everyone draws on their own phone"};
+if (window.WW) GAMES.ww = {name: "Who Would", mod: () => window.WW, how: "Pick the friend most likely to do it. Match the room to score.", who: "3 to 24 players", phones: "Everyone votes on their own phone"};
 if (window.WB) GAMES.wb = {name: "Word Bluff", mod: () => window.WB, how: "Write a fake meaning for a rare real word. Fool your friends, find the real one.", who: "2 to 24 players", phones: "Everyone writes and votes on their own phone"};
 if (window.Phones) { GAMES.ll.phones = "Everyone votes on their own phone"; GAMES.sub.phones = "Everyone answers on their own phone"; }
 // A small emblem for each game, drawn in its own colour.
@@ -5408,6 +5647,9 @@ const ART = {
   hive: `<svg viewBox="0 0 160 64">${[[56, 20], [80, 20], [104, 20], [68, 41], [92, 41]].map(([x, y], i) => `<path d="M${x} ${y - 12}l10.4 6v12L${x} ${y + 12}l-10.4-6v-12z" fill="currentColor" opacity="${[1, .55, .3, .75, .45][i]}"/>`).join("")}</svg>`,
   sub: `<svg viewBox="0 0 160 64">${[[60, 46, 9], [84, 30, 6], [100, 16, 4], [72, 18, 3.5], [110, 40, 3]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="currentColor" stroke-width="3"/>`).join("")}</svg>`,
   bp: `<svg viewBox="0 0 160 64"><path d="M20 40h120" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/><path d="M52 40v-10M104 40v-10M124 40v-10" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/><path d="M84 46V18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="84" cy="14" r="7" fill="currentColor"/></svg>`,
+  ha: `<svg viewBox="0 0 160 64"><circle cx="80" cy="32" r="24" fill="currentColor"/><path d="M68 25q3-4 6 0M86 25q3-4 6 0" fill="none" stroke="#141415" stroke-width="3.5" stroke-linecap="round"/><path d="M66 34h28a14 14 0 0 1-28 0z" fill="#141415"/></svg>`,
+  sk: `<svg viewBox="0 0 160 64">${[34, 66, 98].map((x, i) => `<rect x="${x}" y="${i === 2 ? 8 : 14}" width="28" height="36" rx="4" fill="currentColor" opacity="${i === 2 ? 1 : .4}"/><path d="${i === 2 ? `M${x + 7} 32l7-12 7 12z` : `M${x + 7} 32a7 7 0 1 0 14 0a7 7 0 1 0-14 0`}" fill="none" stroke="#141415" stroke-width="3" stroke-linejoin="round"/>`).join("")}</svg>`,
+  ww: `<svg viewBox="0 0 160 64">${[[48, .4], [80, 1], [112, .4]].map(([x, o]) => `<g fill="currentColor" opacity="${o}"><circle cx="${x}" cy="24" r="9"/><path d="M${x - 15} 54a15 15 0 0 1 30 0z"/></g>`).join("")}</svg>`,
   wb: `<svg viewBox="0 0 160 64"><path d="M44 16h52a10 10 0 0 1 10 10v12a10 10 0 0 1-10 10H70l-12 10v-10H44a10 10 0 0 1-10-10V26a10 10 0 0 1 10-10z" fill="currentColor"/><path d="M90 26h28a8 8 0 0 1 8 8v8a8 8 0 0 1-8 8h-4v8l-10-8H90" fill="none" stroke="currentColor" stroke-width="3.5" opacity=".55"/><text x="70" y="38" text-anchor="middle" font-size="18" font-weight="700" fill="#141415">?!</text></svg>`
 };
 window.Hub = (() => {
@@ -5421,11 +5663,13 @@ window.Hub = (() => {
   function apply() { // put the right game on this window, without a reload so sound and full screen survive
     const g = game(), m = GAMES[g]?.mod() || null;
     if (m !== cur) { cur?.hide(); cur = m; app.innerHTML = ""; m?.show(view); } else m?.render();
-    if (!m) draw(); tvJoin();
+    if (!m) draw(); tvJoin(); howSync();
   }
   const tvJoin = () => window.Phones?.tvJoin(view === "screen" && (!cur || !!cur.lobby?.()));
+  const howSync = () => How.show(view, ptr.how, !!tv());
+  How.init(x => { if (view !== "host") return; ptr.how = x; save(); howSync(); });
   function go(v) {
-    if (v === "home") { if (view === "host") { home = true; ptr.g = null; save(); } return apply(); }
+    if (v === "home") { if (view === "host") { home = true; ptr.g = null; ptr.how = null; save(); } return apply(); }
     if (VIEWS.includes(v)) start(v);
   }
   function start(v) {
@@ -5439,15 +5683,15 @@ window.Hub = (() => {
     if (!d) { ready = true; apply(); return; }
     const doc = d.doc("games/current"); let first = true;
     doc.onSnapshot(s => {
-      const r = s.data(), p = r && {g: GAMES[r.g] ? r.g : null, rev: +r.rev || 0};
+      const r = s.data(), p = r && {g: GAMES[r.g] ? r.g : null, rev: +r.rev || 0, how: r.how && GAMES[r.how.g] ? {g: r.how.g, i: +r.how.i || 0} : null};
       if (view === "host") {
         if (first && s.metadata?.fromCache) return; ref = doc;
         if (first) { first = false; if (p && p.rev >= (ptr.rev || 0)) ptr = p; ready = true; apply(); }
         else if (p && p.rev > ptr.rev && !s.metadata?.hasPendingWrites) { ptr = p; if (!home) apply(); }
-      } else if (p && p.rev >= (ptr.rev || 0)) { const ch = p.g !== ptr.g; ptr = p; if (ch) apply(); }
+      } else if (p && p.rev >= (ptr.rev || 0)) { const ch = p.g !== ptr.g; ptr = p; if (ch) apply(); else howSync(); }
     }, e => console.warn(e));
   }
-  const local = p => { if (view === "host" || !p || (p.rev || 0) < (ptr.rev || 0)) return; const ch = p.g !== ptr.g; ptr = p; if (ch) apply(); };
+  const local = p => { if (view === "host" || !p || (p.rev || 0) < (ptr.rev || 0)) return; const ch = p.g !== ptr.g; ptr = p; if (ch) apply(); else howSync(); };
   if (bc) bc.onmessage = e => local(e.data?.ptr);
   addEventListener("storage", e => { if (e.key === LS_PTR) local(lsGet(LS_PTR)); if (e.key === "party-tv" && view === "host" && !cur) tvDot(); });
   /* is a TV window open in this browser, and can it make sound? */
@@ -5459,16 +5703,16 @@ window.Hub = (() => {
       app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
         <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, make it full screen, then click it once for sound.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
         ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for every game that uses phones</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this with their phone camera, or goes to <b>${esc(playShort())}</b> and types <b class="roomcode">${esc(Phones.code())}</b>. The TV shows both. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
-        <h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="gart" aria-hidden="true">${ART[k] || ""}</span><span class="gbody"><b>${g.name}</b><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div></div>`;
+        <h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="glab"><b>${g.name}</b></span><span class="gart" aria-hidden="true"><i></i>${ART[k] || ""}<i></i></span><span class="gbody"><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div></div>`;
       $("#tvdot").textContent = ""; tvDot();
     } else if (view === "screen") app.innerHTML = `<div class="scr"><div class="substage"><div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">The host is picking a game</div></div></div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`;
     else if (view === "booth") app.innerHTML = `<div class="booth"><div class="bhead"><b>Game Night</b></div><div class="panel"><h2>${ptr.g ? "No phone needed" : "Ready"}</h2><p class="note">${ptr.g ? "This game is played out loud." : "Keep this page open. It changes by itself when the host starts a game."}</p></div></div>`;
-    else if (!view) app.innerHTML = `<div class="land"><div class="land-in"><div class="land-top"><div><div class="mark"><span>Game Night</span></div><div class="word">Four party games, one host, one TV</div><p class="lede">One person hosts from a laptop while everyone watches the TV. What is this screen for?</p></div><div class="land-lad" aria-hidden="true">${["GAME", "NIGHT"].map(w => `<div class="wrow fixed">${[...w].map(c => `<span class="tl on">${c}</span>`).join("")}</div>`).join("")}</div></div><div class="doors"><button class="door" data-v="host"><h2>I'm the host</h2><p>Run the games from this laptop or iPad.</p></button><button class="door" data-v="screen"><h2>This is the TV</h2><p>Show the games to everyone.</p></button>${window.Phones ? "" : `<button class="door" data-v="booth"><h2>Pass-around phone</h2><p>One phone for the whole room, signed in as the host.</p></button>`}</div><p class="note">If someone shared this link with you and you want to host, keep your host and TV windows in the same browser. Your games stay in it, ${window.Phones ? `and nothing needs an account.</p><p class="note">Players don't use this page. On their phones they go to <b>${esc(playShort())}</b> and type the code shown on the TV.` : "and anything Claude writes uses your own account."}</p></div></div>`;
+    else if (!view) app.innerHTML = `<div class="land"><div class="land-in"><div class="land-top"><div><div class="mark"><span>Game Night</span></div><div class="word">${["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"][Object.keys(GAMES).length] || "Lots of"} party games, one host, one TV</div><p class="lede">One person hosts from a laptop while everyone watches the TV. What is this screen for?</p></div><div class="land-lad" aria-hidden="true">${["GAME", "NIGHT"].map(w => `<div class="wrow fixed">${[...w].map(c => `<span class="tl on">${c}</span>`).join("")}</div>`).join("")}</div></div><div class="doors"><button class="door" data-v="host"><h2>I'm the host</h2><p>Run the games from this laptop or iPad.</p></button><button class="door" data-v="screen"><h2>This is the TV</h2><p>Show the games to everyone.</p></button>${window.Phones ? "" : `<button class="door" data-v="booth"><h2>Pass-around phone</h2><p>One phone for the whole room, signed in as the host.</p></button>`}</div><p class="note">If someone shared this link with you and you want to host, keep your host and TV windows in the same browser. Your games stay in it, ${window.Phones ? `and nothing needs an account.</p><p class="note">Players don't use this page. On their phones they go to <b>${esc(playShort())}</b> and type the code shown on the TV.` : "and anything Claude writes uses your own account."}</p></div></div>`;
   }
   app.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     if (VIEWS.includes(b.dataset.v)) return start(b.dataset.v);
-    if (b.dataset.g) { home = false; ptr.g = b.dataset.g; save(); apply(); }
+    if (b.dataset.g) { home = false; ptr.g = b.dataset.g; ptr.how = null; save(); apply(); }
   });
   /* sound: any click unlocks it, on the TV and on the host */
   addEventListener("click", () => { if (!["host", "screen"].includes(view) || AU.ctx) return; if (audioInit()) { AU.on = true; AU.ctx.resume?.(); if (view === "screen") { SFX.correct(4); cur ? cur.render() : draw(); } } }, true);
