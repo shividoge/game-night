@@ -3717,6 +3717,10 @@ return {
   render,
   clock: () => S.phase === "round" && S.timer.running ? {key: "ll" + S.round + S.side, left: timeLeft()} : null,
   timedOut: () => S.phase === "roundEnd" && S.endReason === "time",
+  result() { // for the night's leaderboard: the winner, then the other finalist, then whoever lasted longest
+    if (S.phase !== "winner" || !S.gid) return null; const tm = TM(), side = pById(S.winner)?.team || String(S.winner)[1];
+    return {k: S.gid, team: tm, rows: S.players.filter(p => p.name.trim()).flatMap(p => (!tm && p.members ? p.members.split(",") : [p.name]).map(n => ({n: n.trim(), by: p.id, s: tm ? +(p.team === side) : p.id === S.winner ? 1e6 : p.out ? p.outRound || 1 : 1e5})))};
+  },
   resume: () => S.phase !== "lobby" && S.phase !== "winner"
 };
 })();
@@ -4136,7 +4140,7 @@ function newBoard() {
 function award(t, how) { const H = S.H; team(t).score += H.bank; H.result = {team: t, pts: H.bank, how}; H.sub = "award"; S.flash = {k: "award", at: now(), team: t, pts: H.bank, how}; }
 
 const A = {
-  startLinks() { S.recorded = false; S.game = "links"; S.phase = "links"; S.teams.forEach(t => t.score = 0); S.winner = null; S.H = null; S.L = {round: 1, control: "A"}; if (!newLadder()) S.phase = "lobby"; },
+  startLinks() { S.recorded = false; S.gid = uid(); S.game = "links"; S.phase = "links"; S.teams.forEach(t => t.score = 0); S.winner = null; S.H = null; S.L = {round: 1, control: "A"}; if (!newLadder()) S.phase = "lobby"; },
   pickWord(i) { if (S.L?.sub !== "play" || !targets().includes(i)) return; S.L.active = i; startClock(); if (S.settings.autoFirst && !S.L.rev[i].some(Boolean)) { S.L.rev[i][0] = true; if (S.L.rev[i].every(Boolean)) solveGiven(i); } },
   tapLetter(i, j) { if (S.L?.sub !== "play" || S.L.solved[i] || !targets().includes(i)) return; const was = S.L.active; S.L.active = i; S.L.rev[i][j] = !S.L.rev[i][j]; if (S.L.rev[i][j] || was !== i) startClock(); if (S.L.rev[i].every(Boolean)) solveGiven(i); },
   nextLetter() { const i = S.L?.active; if (i == null) return toast("Pick the top or bottom word first."); const j = S.L.rev[i].indexOf(false); if (j >= 0) A.tapLetter(i, j); },
@@ -4157,7 +4161,7 @@ const A = {
   lClock() { const c = S.L?.clock; if (S.phase !== "links") return; if (!c) return startClock(); if (c.running) S.L.clock = {...c, running: false, left: clockLeft(c)}; else if (c.left > 0) S.L.clock = {...c, running: true, endsAt: now() + c.left}; else startClock(); },
   adjScore(t, d) { team(t).score = Math.max(0, team(t).score + d); if (S.phase === "over") A.finish(); },
   nextLadder() { if (lTotal() && S.L.round >= lTotal()) return A.finish(); S.L.round++; S.L.control = S.L.round % 2 ? "A" : "B"; newLadder(); },
-  startHive() { S.recorded = false; S.game = "hive"; S.phase = "hive"; S.teams.forEach(t => t.score = 0); S.winner = null; S.L = null; S.H = {round: 1}; if (!newBoard()) S.phase = "lobby"; },
+  startHive() { S.recorded = false; S.gid = uid(); S.game = "hive"; S.phase = "hive"; S.teams.forEach(t => t.score = 0); S.winner = null; S.L = null; S.H = {round: 1}; if (!newBoard()) S.phase = "lobby"; },
   hReveal(i) {
     const H = S.H; if (!H || H.shown[i]) return; H.shown[i] = true;
     if (H.sub === "award") { flash("reveal", {i, pts: 0, late: true}); return; }
@@ -4541,6 +4545,7 @@ return {
     return {t: "wait", h: t ? `You're on ${tName(t)}` : "Watch the TV", p: t ? "Play out loud with your team. Your phone isn't needed for this game." : "The game has started. Ask the host to add you to a team."};
   },
   pickTeam: (name, t) => { if (VIEW() === "host" && S.phase === "lobby" && ["A", "B"].includes(t) && teamWith(name) !== t) act("joinTeam", name, t); },
+  result: () => S.phase === "over" && S.gid ? {k: S.gid, team: true, rows: S.teams.flatMap(t => membersOf(t.id).map(n => ({n, s: +(t.score > 0 && (!S.winner || S.winner === t.id))})))} : null, // a draw is a win for both
   resume: () => S.phase === "links" ? "links" : S.phase === "hive" ? "hive" : false
 };
 };
@@ -4697,6 +4702,36 @@ const SFX = {
 SFX.flip = () => { tone({f: 1400, dur: .08, g: .08, wet: .15}); tone({f: 2100, at: .03, dur: .06, g: .05, wet: .1}); };
 SFX.ding = () => { tone({f: 1046.5, dur: 1.2, g: .2, wet: .4}); tone({f: 1568, dur: 1, g: .12, wet: .45}); tone({f: 2093, at: .05, dur: .8, g: .06, wet: .5}); tone({f: 130.8, dur: .5, g: .3, wet: 0}); };
 SFX.strike = () => { [98, 103.8, 146.8].forEach(f => tone({f, type: "square", dur: .75, g: .09, filt: {f: 1800, f2: 700}, wet: .2})); tone({f: 55, dur: .5, g: .4, wet: 0}); noise({dur: .3, g: .25, filt: {type: "lowpass", f: 800}, wet: .2}); };
+/* ================= the night's leaderboard: every finished game adds up, by player name ================= */
+const nth = n => { n = +n || 0; return n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); };
+const NightRules = {
+  QUIET: 12 * 36e5, // this long without a finished game means it's a new night
+  blank: at => ({gs: [], skip: [], end: false, at}),
+  stale: (night, at) => night.gs.length > 0 && at - night.at > NightRules.QUIET,
+  next: (night, at, also = []) => ({...NightRules.blank(at), skip: [...night.skip, ...night.gs.map(x => x.k), ...also].slice(-200)}), // finished games can come back through Undo, so they stay out
+  key: n => String(n).normalize("NFKC").toLowerCase().trim(),
+  // 3, 2 and 1 for the top three, ties share the place. In a team game everyone on the winning side gets 3. by names a seat people share.
+  points: (rows, team) => rows.map(({n, s}) => { const place = 1 + new Set(rows.filter(r => r.s > s).map(r => r.by ?? r.n)).size; return {n, p: s > 0 && (!team || place === 1) ? Math.max(0, 4 - place) : 0}; }),
+  // r is what a finished game reports: k names that one game, so a corrected result replaces the old one
+  add(night, g, r, at) {
+    const key = x => NightRules.key(x.n), best = [...r.rows].sort((a, b) => b.s - a.s), named = r.rows.filter(x => key(x) && best.find(y => key(y) === key(x)) === x); // one name scores once
+    if (named.length < (r.team ? 1 : 2) || night.skip.includes(r.k)) return night;
+    const rows = NightRules.points(named, r.team), old = night.gs.find(x => x.k === r.k);
+    if (old) return JSON.stringify(old.rows) === JSON.stringify(rows) ? night : {...night, gs: night.gs.map(x => x === old ? {...x, rows} : x)};
+    const keep = NightRules.stale(night, at) ? NightRules.next(night, at) : night;
+    return {...keep, gs: [...keep.gs, {k: r.k, g, rows, off: false}], end: false, at};
+  },
+  table(night) {
+    const all = new Map();
+    for (const x of night.gs) if (!x.off) for (const {n, p} of x.rows) { const k = NightRules.key(n), t = all.get(k) || {n, pts: 0, by: []}; all.set(k, {n: t.n, pts: t.pts + p, by: p ? [...t.by, [x.g, p]] : t.by}); }
+    const list = [...all.values()].sort((a, b) => b.pts - a.pts);
+    return list.map(r => ({...r, place: 1 + list.filter(x => x.pts > r.pts).length, tied: list.some(x => x !== r && x.pts === r.pts)}));
+  },
+  sane(x) { // it may come back from storage or another window
+    const arr = v => Array.isArray(v) ? v : [];
+    return {gs: arr(x?.gs).filter(g => g?.k && typeof g.g === "string").map(g => ({k: String(g.k), g: g.g, off: !!g.off, rows: arr(g.rows).filter(r => typeof r?.n === "string" && Number.isFinite(r.p)).map(({n, p}) => ({n, p}))})), skip: arr(x?.skip).map(String), end: !!x?.end, at: +x?.at || 0};
+  }
+};
 /* ================= phone link: players' phones talk to the host through free public relays (MQTT over WebSocket).
    The join link carries the host's public key. Each phone makes its own key pair, so every phone has a private
    channel with the host: the relay and the other phones see only scrambled bytes. ================= */
@@ -4846,7 +4881,7 @@ window.Phones = (() => {
   function card(x) {
     const m = mod(), g = gid();
     if (How.on()) return {t: "wait", h: "Watch the TV", p: "The host is explaining how to play."};
-    if (!m) return {t: "wait", h: "You're in", p: "The host is picking a game. Keep this page open."};
+    if (!m) return Hub.nightCard(x.name) || {t: "wait", h: "You're in", p: "The host is picking a game. Keep this page open."};
     if (!m.seats) return m.teamCard ? m.teamCard(x.name) : {t: "wait", h: "No phone needed", p: "This game is played out loud."};
     const id = bind(x); if (id) { const c = m.card(id); return c.done || c.t === "wait" ? {...c, ...m.extra?.(id), ...(c.t === "wait" && cheerOK(m) ? {cheer: 1} : {})} : c; }
     const free = m.seats().filter(p => !owner(g, p.id));
@@ -4954,7 +4989,6 @@ window.Play = (() => {
   }
   const list = v => Array.isArray(v) ? v.slice(0, 40) : [];
   const opts = (o, cls = "") => `<div class="vlist">${o.map(([id, n]) => `<button class="vbtn ${cls}" data-opt="${esc(id)}">${esc(n)}</button>`).join("")}</div>`;
-  const nth = n => { n = +n || 0; return n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); };
   const under = () => !c || sent || !(c.done || c.t === "wait") ? "" : `${list(c.wait).length ? `<p class="note waiting">Waiting for ${list(c.wait).map(esc).join(", ").replace(/, ([^,]*)$/, " and $1")}</p>` : ""}${Number.isFinite(c.pts) && !c.over ? `<p class="standing"><b>${c.pts} point${c.pts === 1 ? "" : "s"}</b><span>${c.tied ? "Joint " : ""}${nth(c.place)} of ${+c.of}</span></p>` : ""}${c.cheer ? `<div class="cheer" role="group" aria-labelledby="cheerh"><p class="note" id="cheerh">Send a reaction to the TV</p>${CHEERS.map((x, i) => `<button class="pick" data-cheer="${i}">${x}</button>`).join("")}</div>` : ""}`;
   function draw() {
     if (c?.t === "air") app.dataset.g = "sub";
@@ -5192,7 +5226,7 @@ window.SUB = (() => {
   /* ---------- the round ---------- */
   function start() {
     const named = S.ps.filter(p => p.name.trim()); if (named.length < 2) return toast("Low Air needs at least two divers."); if (!BANK.length) return toast("Still loading. Try again in a second.");
-    S.ps = named.map(p => ({...p, name: p.name.trim(), air: S.set.air, back: false, said: 0})); S.round = 0; S.win = null; S.gone = null; S.own = !!window.Phones; tank(S.ps[Math.floor(Math.random() * S.ps.length)].id);
+    S.ps = named.map(p => ({...p, name: p.name.trim(), air: S.set.air, back: false, said: 0})); S.round = 0; S.win = null; S.gone = null; S.gid = uid(); S.own = !!window.Phones; tank(S.ps[Math.floor(Math.random() * S.ps.length)].id);
   }
   function tank(first) { // a new tank and a new category
     let open = BANK.map((_, i) => i).filter(i => !S.past.includes(BANK[i].q)); if (!open.length) { S.past = S.past.slice(-Math.floor(BANK.length / 2)); toast("You've played every category, so they're starting again.", 6000); open = BANK.map((_, i) => i).filter(i => !S.past.includes(BANK[i].q)); }
@@ -5212,7 +5246,7 @@ window.SUB = (() => {
     accept(f.i, nice(cat.a[f.i].split("=")[0]), f.deep);
   }
   function blow() {
-    const id = S.holder, p = P(id); p.air = Math.max(0, p.air - 1); S.gone = id; S.saved = R.backIn(S.calls, id, S.ps); for (const x of S.saved) Object.assign(P(x), {air: 1, back: true});
+    const id = S.holder, p = P(id); p.air = Math.max(0, p.air - 1); p.outAt = S.round; S.gone = id; S.saved = R.backIn(S.calls, id, S.ps); for (const x of S.saved) Object.assign(P(x), {air: 1, back: true});
     const cat = BANK[S.ci]; S.missed = (cat?.a || []).map((a, i) => [a, i]).filter(([, i]) => i < cat.c && !S.used.includes(i)).slice(0, 4).map(([a]) => ({text: nice(a.split("=")[0])}));
     Object.assign(S, {phase: "blown", at: now() + 5200, endsAt: 0, passUntil: 0, aim: false, k: uid()}); commit();
   }
@@ -5220,6 +5254,7 @@ window.SUB = (() => {
   const pause = () => { if (!live() || S.hold) return; S.rest = Math.max(1500, (S.phase === "play" ? S.endsAt - Math.max(now(), S.passUntil) : S.at - now())); S.hold = true; commit(); };
   const resume = () => { if (!live() || !S.hold) return; S.hold = false; if (S.phase === "play") { S.passUntil = S.own ? 0 : now() + PASS; S.endsAt = (S.passUntil || now()) + Math.max(S.rest, R.FLOOR); S.k = uid(); } else S.at = now() + S.rest; commit(); };
   function drop(id) { // the host removes a diver, mid-game or not
+    if (S.phase === "over") S.gid = null; // that game is already counted; don't score it again without them
     const had = S.holder === id, to = had ? R.next(S.ps, id) : null; S.ps = S.ps.filter(p => p.id !== id); S.tries++; if (S.gone === id) S.gone = S.ps[0]?.id || null;
     if (live()) { const w = S.ps.length < 2 || R.over(S.ps); if (w) { if (!S.ps.length) S = fresh(S); else { S.phase = "over"; S.win = R.over(S.ps); } } else if (had) return S.phase === "play" ? passTo(to) : (S.holder = to, commit()); } commit();
   }
@@ -5321,7 +5356,7 @@ window.SUB = (() => {
     if (a === "skip" && live()) { S.round--; return tank(P(S.holder)?.air > 0 ? S.holder : R.next(S.ps, S.holder)); }
     if (a === "allow" && S.no) return accept(-1, nice(S.no.text), false);
     if (a === "to") { const t = S.ps[+id]; if (S.aim && t?.air > 0) passTo(t.id); return; }
-    if (a === "more" || a === "less") { const p = P(id); if (!p) return; p.air = Math.max(0, Math.min(5, p.air + (a === "more" ? 1 : -1))); if (a === "less" && live() && R.over(S.ps)) return onward(); if (S.holder === id && !p.air) { if (S.phase === "play") return passTo(R.next(S.ps, id)); if (S.phase === "ready") S.holder = R.next(S.ps, id); } return commit(); }
+    if (a === "more" || a === "less") { const p = P(id), was = p?.air; if (!p) return; p.air = Math.max(0, Math.min(5, p.air + (a === "more" ? 1 : -1))); if (was && !p.air) p.outAt = S.round; if (a === "less" && live() && R.over(S.ps)) return onward(); if (S.holder === id && !p.air) { if (S.phase === "play") return passTo(R.next(S.ps, id)); if (S.phase === "ready") S.holder = R.next(S.ps, id); } return commit(); }
   });
   let typeT;
   app.addEventListener("input", e => { const p = e.target.dataset.diver && P(e.target.dataset.diver); if (!p || curView !== "host") return; p.name = e.target.value.slice(0, 14); const n = S.ps.filter(x => x.name.trim()).length, b = $('#app-sub [data-s=start]'); $("#subn").textContent = n + " ready"; b.disabled = n < 2 || !BANK.length; b.textContent = n > 1 ? "Start the dive" : "Add at least 2 players"; clearTimeout(typeT); typeT = setTimeout(commit, 400); });
@@ -5352,6 +5387,7 @@ window.SUB = (() => {
   return {
     show(v) { curView = v; sceneKey = ""; if (v === "host") { if (live() && !S.hold) pause(); if (!BANK.length) fetch("air.json").then(r => r.json()).then(r => { BANK = r; render(); }).catch(() => toast("Couldn't load the categories.")); } render(); if (!connected) { connected = true; connect(v); } },
     hide() { if (curView === "host") pause(); curView = ""; app.innerHTML = ""; FX.stopConfetti(true); },
+    result: () => S.phase === "over" && S.gid ? {k: S.gid, rows: S.ps.map(p => ({n: p.name, s: p.id === S.win ? 1e6 : p.outAt || 0}))} : null, // whoever lasted longest
     cheer: () => S.phase !== "lobby", seats: () => S.ps.filter(p => p.name.trim()).map(p => ({id: p.id, name: p.name})), lobby: () => S.phase === "lobby", card, input,
     addSeat: name => { let p = S.ps.find(x => !x.name.trim() && document.activeElement?.id !== "dn-" + x.id); if (!p) { if (S.ps.length >= MAX_DIVERS) return null; S.ps.push(p = blank()); } p.name = name; commit(); return p.id; },
     played: () => S.past.length, forget() { S.past = []; commit(); },
@@ -5371,6 +5407,7 @@ function roundGame({slot, title, data, fresh, phases, onTick, oneRound, turn}) {
   const keyOf = x => hash(normKey(JSON.stringify(x))); // remembered by what it says, so adding questions later never shuffles the memory
   G.draw = () => { let av = bank.filter(x => !used.has(keyOf(x))); if (!av.length) { used = new Set([...used].slice(-Math.floor(bank.length / 2))); av = bank.filter(x => !used.has(keyOf(x))); /* the latest half stays out, so nothing repeats within a game */ toast("You've played every one of these, so they're starting again.", 6000); } const x = av[Math.floor(Math.random() * av.length)]; used.add(keyOf(x)); lsSet(slot + "-used", [...used]); return x; };
   G.timer = sec => { G.S.endsAt = now() + sec * 1000; G.S.k = uid(); };
+  G.newGame = () => { G.S.players.forEach(p => p.score = 0); G.S.round = 1; G.S.gid = uid(); };
   G.startOver = () => { G.S = {...base(G.S), rev: G.S.rev}; G.commit(); };
   G.arm = (b, text) => { if (b.dataset.armed) return true; b.dataset.armed = 1; b.textContent = text; setTimeout(() => { if (b.isConnected) G.render(); }, 2500); return false; };
   G.board = (pts) => `<table class="ptable"><thead><tr><th>Player</th><th class="n">This round</th><th class="n">Total</th></tr></thead><tbody>${[...G.S.players].sort((a, b) => b.score - a.score).map(p => `<tr><td>${esc(p.name)}</td><td class="n">${pts && pts[p.id] != null ? "+" + pts[p.id] : ""}</td><td class="n">${p.score}</td></tr>`).join("")}</tbody></table>`;
@@ -5401,6 +5438,7 @@ function roundGame({slot, title, data, fresh, phases, onTick, oneRound, turn}) {
     seats: () => G.S.players.map(p => ({id: p.id, name: p.name})), lobby: () => G.S.phase === "lobby",
     played: () => data ? used.size : null, forget() { used.clear(); lsSet(slot + "-used", []); },
     undo(id, k) { const t = asked(); if (view !== "host" || !t || t.fix === false || k !== G.S.k || t.m[id] == null) return; delete t.m[id]; G.commit(); }, // a player changes their mind before time's up
+    result: () => G.S.phase === "over" && G.S.gid ? {k: G.S.gid, rows: G.S.players.map(p => ({n: p.name, s: p.score}))} : null,
     cheer: () => G.S.phase !== "lobby",
     extra(id) { // the same on every phone: how you're doing, and who the room is waiting for
       const S = G.S, me = G.P(id), t = asked(), x = {}; if (!me || S.phase === "lobby") return x;
@@ -5428,7 +5466,7 @@ window.BP = (() => {
   const G = roundGame({slot: "bp", title: "Ballpark", data: "bp.json", fresh: () => ({q: null, ans: {}, res: null}), turn: S => S.phase === "ask" && {m: S.ans}, onTick: () => { const S = G.S; if (S.phase === "ask" && now() > S.endsAt + 800) reveal(); },
     phases: {host, tv, act(a) { if (a === "start") start(); if (a === "reveal") reveal(); if (a === "next") next(); }}});
   function ask() { const S = G.S, r = G.draw(); S.q = {q: r[0], a: +r[1], u: r[2] || ""}; S.ans = {}; S.res = null; S.phase = "ask"; G.timer(S.sec); G.commit(); }
-  function start() { if (!G.S.players.length) return toast("Players join from their phones first."); if (!G.ready()) return toast("Questions are still loading."); G.S.players.forEach(p => p.score = 0); G.S.round = 1; ask(); }
+  function start() { if (!G.S.players.length) return toast("Players join from their phones first."); if (!G.ready()) return toast("Questions are still loading."); G.newGame(); ask(); }
   function reveal() { const S = G.S; if (S.phase !== "ask") return; S.res = R.score(S.q.a, S.ans); for (const p of S.players) p.score += S.res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); }
   function next() { const S = G.S; if (S.round >= S.rounds) { S.phase = "over"; S.endsAt = 0; return G.commit(); } S.round++; ask(); }
   function host() {
@@ -5480,7 +5518,7 @@ window.WB = (() => {
     phases: {host, tv, act(a) { if (a === "start") start(); if (a === "advance") advance(); if (a === "next") next(); }}});
   const writers = () => G.S.players.filter(p => G.S.fakes[p.id] != null).map(p => p.id), voters = () => G.S.players.filter(p => !G.S.knew.includes(p.id));
   function write() { const S = G.S, r = G.draw(); Object.assign(S, {word: {title: r[0], text: r[1], say: r[2] || ""}, fakes: {}, opts: [], votes: {}, knew: [], res: null, phase: "write"}); G.timer(S.sec); G.commit(); }
-  function start() { if (G.S.players.length < 2) return toast("Word Bluff needs at least two players."); if (!G.ready()) return toast("Words are still loading."); G.S.players.forEach(p => p.score = 0); G.S.round = 1; write(); }
+  function start() { if (G.S.players.length < 2) return toast("Word Bluff needs at least two players."); if (!G.ready()) return toast("Words are still loading."); G.newGame(); write(); }
   function advance() { const S = G.S;
     if (S.phase === "write") { S.knew = R.knew(S.word.text, S.fakes); S.opts = R.options(S.word.text, S.fakes, Math.random); S.phase = "vote"; G.timer(VOTE_SEC); return G.commit(); }
     if (S.phase === "vote") { S.res = R.score(S.opts, S.votes, S.knew); for (const p of S.players) p.score += S.res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); } }
@@ -5521,7 +5559,7 @@ window.WB = (() => {
 function partyGame(o) {
   const G = roundGame(o), least = 3;
   G.top = () => [...G.S.players].sort((a, b) => b.score - a.score);
-  G.begin = first => { if (G.S.players.length < least) return toast(`${o.title} needs at least three players.`); if (!G.ready()) return toast("Still loading. Try again in a second."); G.S.players.forEach(p => p.score = 0); G.S.round = 1; first(); };
+  G.begin = first => { if (G.S.players.length < least) return toast(`${o.title} needs at least three players.`); if (!G.ready()) return toast("Still loading. Try again in a second."); G.newGame(); first(); };
   G.finish = res => { const S = G.S; S.res = res; for (const p of S.players) p.score += res[p.id] || 0; S.phase = "reveal"; S.endsAt = 0; G.commit(); };
   G.next = again => { const S = G.S; if (S.round >= S.rounds) { S.phase = "over"; S.endsAt = 0; return G.commit(); } S.round++; again(); };
   G.lobbyHost = about => { const S = G.S, ok = S.players.length >= least; return G.frame(ok ? `When everyone's in, click <b>Start ${o.title}</b>.` : "Players go to the player link on their phones and type the code on the TV. You need at least three.", `<h3>${o.title}</h3><p class="note">${about}</p>${G.settings()}<button class="big-cta" data-rg="start" ${ok ? "" : "disabled"}>${ok ? `Start ${o.title}` : "Needs three players"}</button>`, `<h3>Players <small>${S.players.length} joined</small></h3>${G.players()}`); };
@@ -5748,43 +5786,76 @@ const ART = {
 window.Hub = (() => {
   const app = $("#app-hub"), LS_PTR = "party-ptr", VIEWS = ["host", "screen", "booth"];
   const url = SITE(); // a copy of this app changes only this link
-  let view = "", ptr = lsGet(LS_PTR) || {g: null, rev: 0}, cur = null, ref = null, ready = false, dbP = null, home = true, bc = null;
+  let view = "", ptr = {g: null, rev: 0, ...lsGet(LS_PTR)}, cur = null, ref = null, ready = false, dbP = null, home = true, bc = null;
   try { bc = new BroadcastChannel("party-hub"); } catch {}
   const db = () => dbP ||= (async () => { try { const u = await window.claude?.use?.("user"); return u && await u.isOwner() ? await window.claude.use("db") : null; } catch { return null; } })(); // only the owner has saved data; everyone else plays in their own browser
   function save() { ptr.rev = (ptr.rev || 0) + 1; lsSet(LS_PTR, ptr); try { bc?.postMessage({ptr}); } catch {} ref?.set({...ptr}).catch(e => console.warn(e)); }
+  ptr.night &&= NightRules.sane(ptr.night);
+  /* the night's leaderboard: it travels with ptr, so the TV gets it the same way it gets the game */
+  const night = () => ptr.night || NightRules.blank(0), result = k => GAMES[k].mod().result?.();
+  const newNight = () => { ptr.night = NightRules.next(night(), now(), Object.keys(GAMES).map(k => result(k)?.k).filter(Boolean)); }; // games already finished belong to the last night
+  const checkNight = () => { if (!ptr.night || NightRules.stale(ptr.night, now())) newNight(); };
+  function tally() { const g = game(), r = view === "host" && cur && result(g); if (!r) return; const old = night(), n = NightRules.add(old, g, r, now()); if (n !== old) { ptr.night = n; save(); } }
+  const names = rows => rows.length > 5 ? `${rows.length} players` : rows.map(r => r.n).join(rows.length > 2 ? ", " : " and "), leaders = t => t.filter(r => r.place === 1 && r.pts);
+  const points = n => `${n} point${n === 1 ? "" : "s"}`;
+  function nightBoard(max = 24) { // each block is one game's points, in that game's colour
+    const t = NightRules.table(night()), show = t.slice(0, max), top = Math.max(1, t[0]?.pts || 0), per = show.length > 10 ? Math.ceil(show.length / 2) : Math.max(5, show.length);
+    return `<ol class="nboard ${show.length > 10 ? "two" : ""}" style="--rows:${per};--top:${top}">${show.map(r => `<li class="${r.place === 1 && r.pts ? "lead" : ""}"><span class="npl">${r.place}</span><b>${esc(r.n)}</b><span class="nbar" aria-hidden="true">${r.by.map(([g, p]) => `<i data-c="${esc(g)}" style="--p:${p}"></i>`).join("")}</span><span class="npt">${r.pts}<span class="sr"> point${r.pts === 1 ? "" : "s"}</span></span></li>`).join("")}</ol>${t.length > max ? `<p class="note">and ${t.length - max} more</p>` : ""}`;
+  }
+  const nightKey = () => `<ul class="nkey">${[...new Set(night().gs.filter(x => !x.off).map(x => x.g))].filter(g => GAMES[g]).map(g => `<li><i data-c="${g}"></i>${GAMES[g].name}</li>`).join("")}</ul>`;
+  const RULE = "First place gets 3 points, second 2 and third 1. In team games everyone on the winning side gets 3.";
+  function nightHost() {
+    const n = night(), win = leaders(NightRules.table(n)); if (!n.gs.length) return `<section class="night"><h2 class="pickh" tabindex="-1">Tonight's leaderboard</h2><p class="note">Every game you finish adds to one score for the night, so there's a winner at the end. ${RULE} Players keep their points by using the same name in every game.</p></section>`;
+    return `<section class="night"><h2 class="pickh">${n.end && win.length ? `${esc(names(win))} win${win.length > 1 ? "" : "s"} the night` : "Tonight's leaderboard"}</h2><div class="nightgrid"><div>${nightBoard(30)}</div><div class="nside"><p class="note">${RULE}</p><div class="nlist">${n.gs.map((x, i) => { const w = x.rows.filter(r => r.p === 3); return `<div class="${x.off ? "off" : ""}"><i data-c="${esc(x.g)}"></i><span><b>${GAMES[x.g]?.name || "A game"}</b><small>${x.off ? "Not counted" : w.length ? `Won by ${w.length > 3 ? `${w.length} players` : esc(names(w))}` : "Nobody scored"}</small></span><button class="tbtn" data-night="${i}" aria-label="${x.off ? "Count it" : "Don't count"}, game ${i + 1}, ${GAMES[x.g]?.name || ""}">${x.off ? "Count it" : "Don't count"}</button></div>`; }).join("")}</div>${n.end ? `<button class="ghost-cta" data-night="open">Back to the scores</button>` : `<button class="big-cta" data-night="end" ${win.length ? "" : "disabled"}>Show the winner on the TV</button>`}<button class="ghost-cta" data-night="new">Start a new night</button></div></div></section>`;
+  }
+  function nightTV() {
+    const n = night(), t = NightRules.table(n), win = leaders(t); if (!t.length) return "";
+    if (n.end && win.length) { const s = names(win); return `<div class="hero nwin"><div class="huge" style="font-size:calc(var(--u)*${Math.max(5, Math.min(15, 150 / Math.max(10, s.length))).toFixed(1)})">${esc(s)}</div><div class="sub">${win.length > 1 ? "share" : "wins"} the night with <b>${points(win[0].pts)}</b>${win.length > 1 ? " each" : ""}</div></div><div class="nrest">${t.filter(r => r.place > 1).slice(0, 4).map(r => `<span><b>${nth(r.place)}</b> ${esc(r.n)}, ${r.pts}</span>`).join("")}</div>`; }
+    return `<div class="nhead"><h2 class="huge">Tonight</h2><p class="sub">The host is picking the next game</p></div>${nightBoard()}${nightKey()}`;
+  }
+  function nightCard(name) { // what a phone says between games
+    const n = night(), r = NightRules.table(n).find(x => NightRules.key(x.n) === NightRules.key(name)); if (!r) return null;
+    const won = r.place === 1 && r.pts; if (n.end) return {t: "wait", h: won ? (r.tied ? "You share the night" : "You win the night") : `You came ${r.tied ? "joint " : ""}${nth(r.place)} tonight`, p: `${points(r.pts)} over ${n.gs.filter(x => !x.off).length === 1 ? "one game" : `${n.gs.filter(x => !x.off).length} games`}.`};
+    return {t: "wait", h: r.pts ? `You're ${r.tied ? "joint " : ""}${nth(r.place)} tonight` : "No points yet tonight", p: `${r.pts ? points(r.pts) + " so far. " : ""}The host is picking the next game. Keep this page open.`};
+  }
   const game = () => view === "host" ? (home ? null : ptr.g) : view === "booth" ? (["ll", "sub"].includes(ptr.g) ? ptr.g : null) : ptr.g;
   function apply() { // put the right game on this window, without a reload so sound and full screen survive
     const g = game(), m = GAMES[g]?.mod() || null;
-    if (m !== cur) { cur?.hide(); cur = m; app.innerHTML = ""; m?.show(view); } else m?.render();
+    if (m !== cur) { FX.stopConfetti(true); cur?.hide(); cur = m; app.innerHTML = ""; m?.show(view); } else m?.render();
     if (!m) draw(); tvJoin(); howSync();
   }
   const tvJoin = () => window.Phones?.tvJoin(view === "screen" && (!cur || !!cur.lobby?.()));
   const howSync = () => How.show(view, ptr.how, !!tv());
   How.init(x => { if (view !== "host") return; ptr.how = x; save(); howSync(); });
   function go(v) {
-    if (v === "home") { if (view === "host") { home = true; ptr.g = null; ptr.how = null; save(); } return apply(); }
+    if (v === "home") { if (view === "host") { tally(); home = true; ptr.g = null; ptr.how = null; save(); } return apply(); }
     if (VIEWS.includes(v)) start(v);
   }
   function start(v) {
     if (view && v !== view) { try { sessionStorage.setItem("party-view", v); } catch {} location.reload(); return; }
     view = v; try { sessionStorage.setItem("party-view", v); } catch {} try { location.hash = v; } catch {}
     document.title = {host: "Game Night host", screen: "Game Night TV", booth: "Game Night phone"}[v] || "Game Night";
-    apply(); connect(); if (v === "host") window.Phones?.start();
+    if (v === "host") { ptr.night &&= NightRules.sane(ptr.night); checkNight(); } apply(); connect(); if (v === "host") window.Phones?.start();
   }
   async function connect() {
     const d = await db();
     if (!d) { ready = true; apply(); return; }
     const doc = d.doc("games/current"); let first = true;
     doc.onSnapshot(s => {
-      const r = s.data(), p = r && {g: GAMES[r.g] ? r.g : null, rev: +r.rev || 0, how: r.how && GAMES[r.how.g] ? {g: r.how.g, i: +r.how.i || 0} : null};
+      const r = s.data(), p = r && {g: GAMES[r.g] ? r.g : null, rev: +r.rev || 0, how: r.how && GAMES[r.how.g] ? {g: r.how.g, i: +r.how.i || 0} : null, ...(r.night ? {night: r.night} : {})};
       if (view === "host") {
         if (first && s.metadata?.fromCache) return; ref = doc;
-        if (first) { first = false; if (p && p.rev >= (ptr.rev || 0)) ptr = p; ready = true; apply(); }
-        else if (p && p.rev > ptr.rev && !s.metadata?.hasPendingWrites) { ptr = p; if (!home) apply(); }
-      } else if (p && p.rev >= (ptr.rev || 0)) { const ch = p.g !== ptr.g; ptr = p; if (ch) apply(); else howSync(); }
+        if (first) { first = false; if (p && p.rev >= (ptr.rev || 0)) ptr = p; ptr.night &&= NightRules.sane(ptr.night); checkNight(); ready = true; apply(); }
+        else if (p && p.rev > ptr.rev && !s.metadata?.hasPendingWrites) take(p);
+      } else if (p && p.rev >= (ptr.rev || 0)) take(p);
     }, e => console.warn(e));
   }
-  const local = p => { if (view === "host" || !p || (p.rev || 0) < (ptr.rev || 0)) return; const ch = p.g !== ptr.g; ptr = p; if (ch) apply(); else howSync(); };
+  function take(p) { if (p.night) p = {...p, night: NightRules.sane(p.night)}; const ch = p.g !== ptr.g, nt = JSON.stringify(p.night) !== JSON.stringify(ptr.night); ptr = p; if (ch) return apply(); howSync(); if (nt && !cur) draw(); }
+  const local = p => {
+    if (!p || (p.rev || 0) < (ptr.rev || 0)) return; if (view !== "host") return take(p);
+    if (p.night && p.rev > ptr.rev) { ptr.night = NightRules.sane(p.night); ptr.rev = p.rev; if (!cur) draw(); } // a second host window keeps the same scores
+  };
+  addEventListener("click", () => { if (view === "host") tally(); }, true); // count a finished game before "Play again" clears it
   if (bc) bc.onmessage = e => local(e.data?.ptr);
   addEventListener("storage", e => { if (e.key === LS_PTR) local(lsGet(LS_PTR)); if (e.key === "party-tv" && view === "host" && !cur) tvDot(); });
   /* is a TV window open in this browser, and can it make sound? */
@@ -5798,9 +5869,9 @@ window.Hub = (() => {
       app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
         <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, make it full screen, then click it once for sound.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
         ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for every game that uses phones</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this with their phone camera, or goes to <b>${esc(playShort())}</b> and types <b class="roomcode">${esc(Phones.code())}</b>. The TV shows both. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
-        <h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="glab"><b>${g.name}</b></span><span class="gart" aria-hidden="true"><i></i>${ART[k] || ""}<i></i></span><span class="gbody"><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div>${memory()}</div>`;
+        ${night().gs.length ? nightHost() : ""}<h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="glab"><b>${g.name}</b></span><span class="gart" aria-hidden="true"><i></i>${ART[k] || ""}<i></i></span><span class="gbody"><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div>${night().gs.length ? "" : nightHost()}${memory()}</div>`;
       $("#tvdot").textContent = ""; tvDot();
-    } else if (view === "screen") app.innerHTML = `<div class="scr"><div class="substage"><div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">The host is picking a game</div></div></div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`;
+    } else if (view === "screen") { const end = night().end; if (end && !app.querySelector(".nwin")) { FX.confetti(); if (AU.on) SFX.fanfare(); } else if (!end) FX.stopConfetti(); app.innerHTML = `<div class="scr"><div class="substage">${nightTV() || `<div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div><div class="sub">The host is picking a game</div></div>`}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; }
     else if (view === "booth") app.innerHTML = `<div class="booth"><div class="bhead"><b>Game Night</b></div><div class="panel"><h2>${ptr.g ? "No phone needed" : "Ready"}</h2><p class="note">${ptr.g ? "This game is played out loud." : "Keep this page open. It changes by itself when the host starts a game."}</p></div></div>`;
     else if (!view) app.innerHTML = `<div class="land"><div class="land-in"><div class="land-top"><div><div class="mark"><span>Game Night</span></div><div class="word">${["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"][Object.keys(GAMES).length] || "Lots of"} party games, one host, one TV</div><p class="lede">One person hosts from a laptop while everyone watches the TV. What is this screen for?</p></div><div class="tapes" aria-hidden="true">${["sub", window.SK ? "sk" : "links", "ll"].map(k => `<div class="gamecard" data-g="${k}"><span class="glab"><b>${GAMES[k].name}</b></span><span class="gart"><i></i>${ART[k]}<i></i></span></div>`).join("")}</div></div><div class="doors"><button class="door" data-v="host"><h2>I'm the host</h2><p>Run the games from this laptop or iPad.</p></button><button class="door" data-v="screen"><h2>This is the TV</h2><p>Show the games to everyone.</p></button>${window.Phones ? "" : `<button class="door" data-v="booth"><h2>Pass-around phone</h2><p>One phone for the whole room, signed in as the host.</p></button>`}</div><p class="note">If someone shared this link with you and you want to host, keep your host and TV windows in the same browser. Your games stay in it, ${window.Phones ? `and nothing needs an account.</p><p class="note">Players don't use this page. On their phones they go to <b>${esc(playShort())}</b> and type the code shown on the TV.` : "and anything Claude writes uses your own account."}</p></div></div>`;
   }
@@ -5808,7 +5879,13 @@ window.Hub = (() => {
     const b = e.target.closest("button"); if (!b) return;
     if (VIEWS.includes(b.dataset.v)) return start(b.dataset.v);
     if (b.dataset.forget) { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again"; return; } GAMES[b.dataset.forget]?.mod().forget?.(); return draw(); }
-    if (b.dataset.g) { home = false; ptr.g = b.dataset.g; ptr.how = null; save(); apply(); }
+    if (b.dataset.night) {
+      const a = b.dataset.night, n = night();
+      if (a === "new") { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again to clear tonight's scores"; return; } newNight(); }
+      else ptr.night = a === "end" || a === "open" ? {...n, end: a === "end"} : {...n, end: false, gs: n.gs.map((x, i) => i === +a ? {...x, off: !x.off} : x)};
+      save(); draw(); window.Phones?.flush(); return $(`[data-night="${a === "end" ? "open" : a === "open" ? "end" : a}"]`)?.focus() ?? (a === "new" && $(".night h2").focus());
+    }
+    if (b.dataset.g) { if (ptr.night?.end) ptr.night = {...ptr.night, end: false}; home = false; ptr.g = b.dataset.g; ptr.how = null; save(); apply(); }
   });
   /* sound: any click unlocks it, on the TV and on the host */
   addEventListener("click", () => { if (!["host", "screen"].includes(view) || AU.ctx) return; if (audioInit()) { AU.on = true; AU.ctx.resume?.(); if (view === "screen") { SFX.correct(4); cur ? cur.render() : draw(); } } }, true);
@@ -5826,14 +5903,14 @@ window.Hub = (() => {
     } };
   let beat = 0;
   setInterval(() => {
-    if (now() - beat > 800) { beat = now(); if (view === "screen") tvJoin(), lsSet("party-tv", {at: beat, sound: AU.on}); else if (view === "host" && !cur) tvDot(); }
+    if (now() - beat > 800) { beat = now(); tally(); if (view === "screen") tvJoin(), lsSet("party-tv", {at: beat, sound: AU.on}); else if (view === "host" && !cur) tvDot(); }
     if (!cur || (view !== "screen" && view !== "host")) return;
     if (view === "host" && tv()?.sound) return; // the TV is already making the noise
     Countdown.step(cur.clock(), cur.timedOut(), s => { if (AU.on) SFX.beep(s); }, () => { if (AU.on) SFX.alarm(); });
   }, 100);
   addEventListener("error", e => { try { toast("Problem: " + String(e.message || "unknown").slice(0, 120)); } catch {} });
   addEventListener("hashchange", () => { const h = location.hash.slice(1); if (VIEWS.includes(h) && h !== view) start(h); });
-  return { url, go, start, view: () => view, game, mod: () => cur, pick: () => ptr.g, ready: () => ready, db, Countdown, render: () => { cur ? cur.render() : draw(); },
+  return { nightCard, url, go, start, view: () => view, game, mod: () => cur, pick: () => ptr.g, ready: () => ready, db, Countdown, render: () => { cur ? cur.render() : draw(); },
     boot() { if (window.Phones && ON_PLAY) return joinHash() ? Play.start(joinHash()) : Play.enter(location.hash.slice(1)); if (window.Phones && (joinHash() || /^#play/.test(location.hash))) return location.replace(playURL() + (joinHash() ? location.hash : "")); const h = location.hash.slice(1); let s = ""; try { s = sessionStorage.getItem("party-view") || ""; } catch {} const v = h === "vote" ? "booth" : VIEWS.includes(h) ? h : VIEWS.includes(s) ? s : ""; if (v) start(v); else draw(); } };
 })();
 Hub.boot();
