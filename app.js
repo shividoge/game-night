@@ -2296,8 +2296,8 @@ var qrcode = function() {
     return qrcode;
 }));
 
-/* Decorations for the time of year. A festival shows for a few days around its date; the rest of the year gets its season.
-   Each look: greeting, three colours (the first is dark enough to read as a title), the thing that hangs on the string,
+/* A light touch of the time of year, on the TV and phones only. The host page always looks the same. A festival shows for a few days around its date; the rest of the year gets its season.
+   Each look: greeting, three colours, the thing that hangs on the string,
    and what moves in the background: snow that piles up, fireworks, clouds of powder, or the same thing drifting down or up. */
 (() => {
 "use strict";
@@ -2351,36 +2351,35 @@ const SHAPES = { // each fits a 24 by 24 box; f is its colour, a the accent
 };
 const key = seasonFor(new Date()), [hi, c, shape, mode] = LOOKS[key];
 const art = i => `<g fill="none" stroke="#131313" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">${SHAPES[shape](c[i % 3], c[(i + 1) % 3])}</g>`;
-window.SEASON = {key, hi, confetti: ["#131313", ...c], row: `<div class="merry" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => `<svg viewBox="-1 -1 26 26">${art(i)}</svg>`).join("")}</div>`};
-const root = document.documentElement; root.style.setProperty("--sea", c[0]); root.style.setProperty("--sea2", c[1]);
+window.SEASON = {key, hi, confetti: ["#131313", ...c]};
 const string = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 32"><path d="${[0, 40, 80].map(x => `M${x} 1.5q20 7 40 0`).join("")}" fill="none" stroke="#131313" stroke-width="1.5"/>${[0, 1, 2].map(i => `<g transform="translate(${8 + i * 40} 5)">${art(i)}</g>`).join("")}</svg>`;
 const deco = document.createElement("div"); deco.id = "deco"; deco.setAttribute("aria-hidden", "true"); deco.style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(string)}")`; document.body.prepend(deco);
 
-/* The moving background. It sits behind everything and only runs on the home and waiting screens, never during a game */
+/* The moving background. It sits behind everything and only runs on the waiting screens, never during a game */
 const cv = document.createElement("canvas"), cx = cv.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)"), rnd = (a, b) => a + Math.random() * (b - a);
 cv.id = "amb"; cv.setAttribute("aria-hidden", "true"); deco.after(cv);
-const SHOWN = '#app-hub .scr,.home,.land,#app-hub[data-g=""] .booth,#app-hub:not([data-g]) .booth', pics = [0, 1, 2].map(i => { const im = new Image(); im.src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="-1 -1 26 26">${art(i)}</svg>`)}`; return im; });
+const SHOWN = '#app-hub .scr,#app-hub[data-g=""] .booth,#app-hub:not([data-g]) .booth', pics = [0, 1, 2].map(i => { const im = new Image(); im.src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="-1 -1 26 26">${art(i)}</svg>`)}`; return im; });
 const pile = Array.from({length: 120}, (_, i) => .35 + .1 * Math.sin(i / 9) + .06 * Math.sin(i / 3.7)); // how deep the snow lies, from 0 to 1
-let W = 0, H = 0, floor = 0, k = 1, bits = [], nextBurst = 0, last = 0, on = false;
-const deep = () => Math.min(H * .07, 56), born = first => mode === "snow" ? {x: rnd(0, W), y: first ? rnd(0, H) : -8, r: rnd(2, 5.5) * k, v: rnd(24, 54) * k, w: rnd(0, 6)} : {x: rnd(0, W), y: first ? rnd(0, H) : mode === "rise" ? H + 40 : -40, r: rnd(13, 24) * k, v: rnd(12, 26) * k * (mode === "rise" ? -1 : 1), w: rnd(0, 6), i: Math.floor(rnd(0, 3))};
-function measure() { const d = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; k = Math.max(1, H / 900); floor = H - (document.querySelector("#dock")?.offsetHeight || 0); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } cx.setTransform(d, 0, 0, d, 0, 0); }
-function burst(t) { const x = rnd(.08, .92) * W, y = rnd(.12, .6) * H, n = mode === "sky" ? 26 : 14, big = rnd(.7, 1.2) * k, col = c[Math.floor(rnd(0, 3))]; for (let i = 0; i < n; i++) { const a = i / n * 6.283, v = (mode === "sky" ? 150 * (i % 2 ? 1 : .6) : rnd(10, 60)) * big; bits.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: (mode === "sky" ? 3 : rnd(14, 36)) * big, col: col === "#FFFFFF" ? c[0] : col, at: t}); } nextBurst = t + rnd(1400, 3000); }
+let W = 0, H = 0, k = 1, bits = [], nextBurst = 0, last = 0, on = false;
+const deep = () => Math.min(H * .05, 40), born = first => mode === "snow" ? {x: rnd(0, W), y: first ? rnd(0, H) : -8, r: rnd(2, 5.5) * k, v: rnd(24, 54) * k, w: rnd(0, 6)} : {x: rnd(0, W), y: first ? rnd(0, H) : mode === "rise" ? H + 40 : -40, r: rnd(13, 24) * k, v: rnd(12, 26) * k * (mode === "rise" ? -1 : 1), w: rnd(0, 6), i: Math.floor(rnd(0, 3))};
+function measure() { const d = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; k = Math.max(1, H / 900); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } cx.setTransform(d, 0, 0, d, 0, 0); }
+function burst(t) { const x = rnd(.08, .92) * W, y = rnd(.12, .6) * H, n = mode === "sky" ? 26 : 14, big = rnd(.7, 1.2) * k, col = c[Math.floor(rnd(0, 3))]; for (let i = 0; i < n; i++) { const a = i / n * 6.283, v = (mode === "sky" ? 150 * (i % 2 ? 1 : .6) : rnd(10, 60)) * big; bits.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: (mode === "sky" ? 3 : rnd(14, 36)) * big, col: col === "#FFFFFF" ? c[0] : col, at: t}); } nextBurst = t + rnd(3000, 6000); }
 function frame(t) {
   if (!on) return; requestAnimationFrame(frame); if (t - last < 30) return; const dt = Math.min(.1, (t - last) / 1000); last = t; cx.clearRect(0, 0, W, H);
   if (mode === "sky" || mode === "powder") {
     if (t > nextBurst) burst(t); const life = mode === "sky" ? 1900 : 3600; bits = bits.filter(b => t - b.at < life);
-    for (const b of bits) { const a = 1 - (t - b.at) / life, drag = mode === "sky" ? .975 : .96; b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= drag; b.vy = b.vy * drag + (mode === "sky" ? 26 * dt : 0); cx.globalAlpha = a * (mode === "sky" ? .85 : .26); cx.fillStyle = cx.strokeStyle = b.col; cx.beginPath(); cx.arc(b.x, b.y, b.r, 0, 6.283); cx.fill(); if (mode === "sky") { cx.lineWidth = b.r * .8; cx.beginPath(); cx.moveTo(b.x, b.y); cx.lineTo(b.x - b.vx * .14, b.y - b.vy * .14); cx.stroke(); } }
+    for (const b of bits) { const a = 1 - (t - b.at) / life, drag = mode === "sky" ? .975 : .96; b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= drag; b.vy = b.vy * drag + (mode === "sky" ? 26 * dt : 0); cx.globalAlpha = a * (mode === "sky" ? .6 : .2); cx.fillStyle = cx.strokeStyle = b.col; cx.beginPath(); cx.arc(b.x, b.y, b.r, 0, 6.283); cx.fill(); if (mode === "sky") { cx.lineWidth = b.r * .8; cx.beginPath(); cx.moveTo(b.x, b.y); cx.lineTo(b.x - b.vx * .14, b.y - b.vy * .14); cx.stroke(); } }
   } else {
-    const n = Math.round(Math.min(mode === "snow" ? 70 : 14, W * H / (mode === "snow" ? 22000 : 90000) + 4)); while (bits.length < n) bits.push(born(true));
+    const n = Math.round(Math.min(mode === "snow" ? 45 : 7, W * H / (mode === "snow" ? 32000 : 150000) + 2)); while (bits.length < n) bits.push(born(true));
     bits = bits.slice(0, n).map(b => { b.y += b.v * dt; b.x += Math.sin(t / 1400 + b.w) * b.r * dt * 3; if (mode !== "snow") return b.y > H + 40 || b.y < -40 ? born() : b;
-      const i = Math.floor(b.x / W * pile.length); if (b.y < floor - (pile[i] || 0) * deep()) return b; for (let j = -3; j <= 3; j++) if (i + j in pile) pile[i + j] = Math.min(1, pile[i + j] + .04 * (1 - Math.abs(j) / 4)); return born(); });
-    for (const b of bits) if (mode === "snow") flake(b); else { cx.save(); cx.globalAlpha = .38; cx.translate(b.x, b.y); cx.rotate(Math.sin(t / 1900 + b.w) * .35); cx.drawImage(pics[b.i], -b.r, -b.r, b.r * 2, b.r * 2); cx.restore(); }
+      const i = Math.floor(b.x / W * pile.length); if (b.y < H - (pile[i] || 0) * deep()) return b; for (let j = -3; j <= 3; j++) if (i + j in pile) pile[i + j] = Math.min(1, pile[i + j] + .04 * (1 - Math.abs(j) / 4)); return born(); });
+    for (const b of bits) if (mode === "snow") flake(b); else { cx.save(); cx.globalAlpha = .28; cx.translate(b.x, b.y); cx.rotate(Math.sin(t / 1900 + b.w) * .35); cx.drawImage(pics[b.i], -b.r, -b.r, b.r * 2, b.r * 2); cx.restore(); }
     if (mode === "snow") drift();
   }
   cx.globalAlpha = 1;
 }
-function flake(b) { cx.fillStyle = "#fff"; cx.strokeStyle = "#13131326"; cx.lineWidth = 1; cx.beginPath(); cx.arc(b.x, b.y, b.r, 0, 6.283); cx.fill(); cx.stroke(); }
-function drift() { cx.fillStyle = "#fff"; cx.strokeStyle = "#13131340"; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(-4, H + 4); pile.forEach((p, i) => cx.lineTo(i / (pile.length - 1) * W, floor - p * deep())); cx.lineTo(W + 4, H + 4); cx.closePath(); cx.fill(); cx.stroke(); }
+function flake(b) { cx.fillStyle = "#fff"; cx.strokeStyle = "#13131340"; cx.lineWidth = 1; cx.beginPath(); cx.arc(b.x, b.y, b.r, 0, 6.283); cx.fill(); cx.stroke(); }
+function drift() { cx.fillStyle = "#fff"; cx.strokeStyle = "#13131340"; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(-4, H + 4); pile.forEach((p, i) => cx.lineTo(i / (pile.length - 1) * W, H - p * deep())); cx.lineTo(W + 4, H + 4); cx.closePath(); cx.fill(); cx.stroke(); }
 setInterval(() => {
   const show = !!document.querySelector(SHOWN); cv.hidden = !show; if (!show) return void (on = false); measure();
   if (still.matches) { on = false; cx.clearRect(0, 0, W, H); if (mode === "snow") drift(); return; } // no movement for people who asked for none
@@ -3654,12 +3653,11 @@ const FX = (() => {
 document.addEventListener("click", e => {
   if (VIEW() !== "screen") return;
   const b = e.target.closest("button");
-  if (b?.id === "fs") { const el = document.documentElement; const p = document.fullscreenElement ? document.exitFullscreen?.() : el.requestFullscreen?.(); p?.catch?.(() => toast("Full screen isn't available here. Use the browser's own full-screen mode.")); return; }
   if (b?.id === "sfx") { if (AU.on) { AU.on = false; render(); } else soundOn(); return; }
   if (!AU.on && (!b || b.id === "sfx2")) soundOn();
 });
 function soundOn() { if (!audioInit()) return toast("This browser can't play sound."); AU.on = true; AU.ctx.resume?.(); SFX.correct(4); render(); }
-document.addEventListener("keydown", e => { if (VIEW() !== "screen") return; const k = e.key.toLowerCase(); if (k === "f") $("#fs")?.click(); if (k === "m") $("#sfx")?.click(); });
+document.addEventListener("keydown", e => { if (VIEW() !== "screen") return; const k = e.key.toLowerCase(); if (k === "m") $("#sfx")?.click(); });
 let ctrlT; document.addEventListener("pointermove", () => { const c = $("#sctrl"); if (!c) return; c.classList.add("show"); clearTimeout(ctrlT); ctrlT = setTimeout(() => c.classList.remove("show"), 2500); });
 
 /* ---------- sound: a small synth with reverb ---------- */
@@ -3973,12 +3971,11 @@ SFX.strike = () => { [98, 103.8, 146.8].forEach(f => tone({f, type: "square", du
 document.addEventListener("click", e => {
   if (VIEW() !== "screen") return;
   const b = e.target.closest("button");
-  if (b?.id === "fs") { const el = document.documentElement; const p = document.fullscreenElement ? document.exitFullscreen?.() : el.requestFullscreen?.(); p?.catch?.(() => toast("Full screen isn't available here. Use the browser's own full-screen mode.")); return; }
   if (b?.id === "sfx") { if (AU.on) { AU.on = false; render(); } else soundOn(); return; }
   if (!AU.on && (!b || b.id === "sfx2")) soundOn();
 });
 function soundOn() { if (!audioInit()) return toast("This browser can't play sound."); AU.on = true; AU.ctx.resume?.(); SFX.correct(4); render(); }
-document.addEventListener("keydown", e => { if (VIEW() !== "screen") return; const k = e.key.toLowerCase(); if (k === "f") $("#fs")?.click(); if (k === "m") $("#sfx")?.click(); });
+document.addEventListener("keydown", e => { if (VIEW() !== "screen") return; const k = e.key.toLowerCase(); if (k === "m") $("#sfx")?.click(); });
 let ctrlT; document.addEventListener("pointermove", () => { const c = $("#sctrl"); if (!c) return; c.classList.add("show"); clearTimeout(ctrlT); ctrlT = setTimeout(() => c.classList.remove("show"), 2500); });
 
 document.addEventListener("click", async e => {
@@ -6166,12 +6163,12 @@ window.Hub = (() => {
   const memory = () => { const rows = Object.entries(GAMES).map(([k, g]) => [k, g.name, g.mod().played?.()]).filter(r => r[2]); return `<section class="memory"><h2 class="pickh">Played before</h2>${rows.length ? `<p class="note">These won't come up again until you've been through every one. Starting a game over keeps them.</p><div class="memlist">${rows.map(([k, n, c]) => `<div data-g-row="${k}"><b>${n}</b><span>${c} played</span><button class="tbtn" data-forget="${k}" aria-label="Let ${n} repeat its questions">Allow again</button></div>`).join("")}</div>` : `<p class="note">Nothing yet. Every question you play is remembered here, so your next game night starts fresh.</p>`}</section>`; };
   function draw() {
     if (view === "host") {
-      app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host${SEASON.hi ? ` · ${SEASON.hi}` : ""}</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
-        <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, make it full screen, then click it once for sound. All sound comes from that window. If you hear it from this laptop, pick your TV as the speaker in your computer's sound settings.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
+      app.innerHTML = `<div class="host home"><div class="hbar"><div class="rd">Game Night<small>Host</small></div><span class="sp"></span><span id="tvdot" class="chip"></span></div>
+        <div class="steps"><section class="panel"><h3>1. Set up the TV</h3><p class="note">Connect your TV as an extra display. Open the TV window, drag it onto the TV, click it once for sound, then press <b>F</b> for full screen. All sound comes from that window. If you hear it from this laptop, pick your TV as the speaker in your computer's sound settings.</p><a class="big-cta" href="${url}#screen" target="_blank" rel="noopener">Open TV window</a></section>
         ${window.Phones ? `<section class="panel"><h3>2. Players join <small>for every game that uses phones</small></h3><div class="joinrow">${Phones.qrPanel()}<p class="note">Everyone scans this with their phone camera, or goes to <b>${esc(playShort())}</b> and types <b class="roomcode">${esc(Phones.code())}</b>. The TV shows both. No app, no account.</p></div></section>` : `<section class="panel"><h3>2. Set up your phone <small>for Loosest Link votes and Low Air</small></h3><p class="note">On your own phone, open this same link signed in to the same Claude account and tap <b>Pass-around phone</b>. That one phone goes round the room. Nobody else needs Claude.</p><p class="note"><b>Lock it first.</b> It's signed in as you, so turn on Guided Access (iPhone) or app pinning (Android) before you hand it over.</p></section>`}</div>
         ${night().gs.length ? nightHost() : ""}${extras()}<h2 class="pickh">3. Pick a game</h2><div class="gamelist">${Object.entries(GAMES).map(([k, g]) => { const r = g.mod().resume(), on = !!r; return `<button class="gamecard" data-g="${k}"><span class="glab"><b>${g.name}</b></span><span class="gart" aria-hidden="true"><i></i>${ART[k] || ""}<i></i></span><span class="gbody"><span>${g.how}</span><span class="gtags"><small>${g.who}</small><small>${g.phones}</small></span><em>${on ? "Carry on your game" : "Play"}</em></span></button>`; }).join("")}</div>${night().gs.length ? "" : nightHost()}${memory()}</div>`;
       $("#tvdot").textContent = ""; tvDot();
-    } else if (view === "screen") { const end = night().end, a = showing(), fresh = a && a.title !== lastAward; lastAward = a?.title; if (fresh && AU.on) SFX.ding(); if (end && !app.querySelector(".nwin")) { FX.confetti(); if (AU.on) SFX.fanfare(); } else if (!end) FX.stopConfetti(); app.innerHTML = `<div class="scr"><div class="substage ${fresh ? "enter" : ""}">${nightTV() || `<div class="hero">${SEASON.row}<div class="huge">Game <span class="lit-cyan">Night</span></div>${SEASON.hi ? `<div class="sub"><b>${SEASON.hi}</b></div>` : ""}<div class="sub">${ptr.x2 ? "The next game counts double" : "The host is picking a game"}</div></div>`}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; }
+    } else if (view === "screen") { const end = night().end, a = showing(), fresh = a && a.title !== lastAward; lastAward = a?.title; if (fresh && AU.on) SFX.ding(); if (end && !app.querySelector(".nwin")) { FX.confetti(); if (AU.on) SFX.fanfare(); } else if (!end) FX.stopConfetti(); app.innerHTML = `<div class="scr"><div class="substage ${fresh ? "enter" : ""}">${nightTV() || `<div class="hero"><div class="huge">Game <span class="lit-cyan">Night</span></div>${SEASON.hi ? `<div class="sub">${SEASON.hi}</div>` : ""}<div class="sub">${ptr.x2 ? "The next game counts double" : "The host is picking a game"}</div></div>`}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; }
     else if (view === "booth") app.innerHTML = `<div class="booth"><div class="bhead"><b>Game Night</b></div><div class="panel"><h2>${ptr.g ? "No phone needed" : "Ready"}</h2><p class="note">${ptr.g ? "This game is played out loud." : "Keep this page open. It changes by itself when the host starts a game."}</p></div></div>`;
     else if (!view) app.innerHTML = `<div class="land"><div class="land-in"><div class="land-top"><div><div class="mark"><span>Game Night</span></div><div class="word">${["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"][Object.keys(GAMES).length] || "Lots of"} party games, one host, one TV</div><p class="lede">One person hosts from a laptop while everyone watches the TV. What is this screen for?</p></div><div class="tapes" aria-hidden="true">${["sub", window.SK ? "sk" : "links", "ll"].map(k => `<div class="gamecard" data-g="${k}"><span class="glab"><b>${GAMES[k].name}</b></span><span class="gart"><i></i>${ART[k]}<i></i></span></div>`).join("")}</div></div><div class="doors"><button class="door" data-v="host"><h2>I'm the host</h2><p>Run the games from this laptop or iPad.</p></button><button class="door" data-v="screen"><h2>This is the TV</h2><p>Show the games to everyone.</p></button>${window.Phones ? "" : `<button class="door" data-v="booth"><h2>Pass-around phone</h2><p>One phone for the whole room, signed in as the host.</p></button>`}</div><p class="note">If someone shared this link with you and you want to host, keep your host and TV windows in the same browser. Your games stay in it, ${window.Phones ? `and nothing needs an account.</p><p class="note">Players don't use this page. On their phones they go to <b>${esc(playShort())}</b> and type the code shown on the TV.` : "and anything Claude writes uses your own account."}</p></div></div>`;
   }
@@ -6192,6 +6189,10 @@ window.Hub = (() => {
     if (t.id === "darelist") { const list = t.value.split("\n").map(x => x.trim().slice(0, 120)).filter(Boolean).slice(0, 200); lsSet("gn-dares", {...dares(), list}); if (!list.length) t.value = DARES.join("\n"); } });
   /* sound: any click on the TV unlocks it. The host page never makes any */
   addEventListener("click", () => { if (view !== "screen" || AU.ctx) return; if (audioInit()) { AU.on = true; AU.ctx.resume?.(); SFX.correct(4); cur ? cur.render() : draw(); } }, true);
+  /* full screen on the TV: press F, or the button some games show */
+  const fullScreen = () => { const p = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.(); p?.catch?.(() => toast("Full screen isn't available here. Use the browser's own full-screen mode.")); };
+  addEventListener("keydown", e => { if (view === "screen" && e.key.toLowerCase() === "f" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) fullScreen(); });
+  addEventListener("click", e => { if (view === "screen" && e.target.closest("#fs")) fullScreen(); });
   SFX.beep = s => { const f = s <= 3 ? 1320 : 988; tone({f, type: "square", dur: .14, g: .16, wet: .05, filt: {f: 4200}}); tone({f: f / 2, dur: .16, g: .2, wet: 0}); };
   SFX.alarm = () => { for (let i = 0; i < 5; i++) { tone({f: 880, at: i * .5, type: "sawtooth", dur: .25, g: .3, wet: .1, filt: {f: 5200}}); tone({f: 660, at: i * .5 + .25, type: "sawtooth", dur: .25, g: .3, wet: .1, filt: {f: 5200}}); tone({f: 110, at: i * .5, dur: .45, g: .4, wet: 0}); } };
   const Countdown = { key: null, sec: -1, left: 1e9, armed: false,

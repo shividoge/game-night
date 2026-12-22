@@ -715,11 +715,10 @@ body:has(#dock){--dock:calc(62px + env(safe-area-inset-bottom,0px))}body:has(#do
 .toast{pointer-events:none}body:has(.booth) .toast{top:calc(12px + env(safe-area-inset-top,0px));bottom:auto} /* on a phone the bottom is where the buttons are */
 /* Time of year: a string of decorations along the top edge, in space of its own. A game keeps its own colours */
 #deco{position:absolute;left:0;right:0;top:env(safe-area-inset-top,0px);height:32px;background-size:auto 100%;background-repeat:repeat-x;background-position:center top;pointer-events:none}
-body{background:color-mix(in srgb,var(--sea2) 18%,var(--paper))}#app-hub .scr,.land,#app-hub[data-g=""]:has(.booth),#app-hub:not([data-g]):has(.booth){background:none} /* the page itself carries the colour, so the moving background shows through */
+#app-hub .scr,#app-hub[data-g=""]:has(.booth),#app-hub:not([data-g]):has(.booth){background:none} /* clear, so the moving background shows through */
 #amb{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}#amb[hidden]{display:none}
-.host,.land,.booth{padding-top:calc(44px + env(safe-area-inset-top,0px))}.home .hbar,.home .pickh,.land-top{border-top-color:var(--sea)}#app-hub .scr .lit-cyan{color:var(--sea)}
-body:has(.scr) #deco{position:fixed;top:0;height:calc(min(1vw,1.78vh)*2.4);z-index:3}
-.merry{display:flex;justify-content:center;gap:calc(var(--u)*2)}.merry svg{width:calc(var(--u)*6);height:auto}
+.booth{padding-top:calc(44px + env(safe-area-inset-top,0px))}
+body:has(.host,.land) #deco{display:none}body:has(.scr) #deco{position:fixed;top:0;height:calc(min(1vw,1.78vh)*2.4);z-index:3}
 #phones{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--panel);color:var(--ice);border:1px solid var(--rule2);border-radius:3px;padding:24px}
 #phones[open]{display:grid;gap:16px}#phones::backdrop{background:#0f0f10cc}#phones h2{margin:0;font:600 28px/32px var(--display)}
 .joinrow{display:grid;grid-template-columns:220px 1fr;gap:20px;align-items:center}.qr{display:block;width:100%;height:auto;border-radius:3px}
