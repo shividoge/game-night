@@ -2499,6 +2499,7 @@ async function loadQuestions() {
 function enabledCats() { const e = Object.keys(CATS).filter(k => S.settings.cats[k]); return e.length ? e : Object.keys(CATS); }
 function unusedCount() { const e = enabledCats(); return allQ().filter(q => !used.has(q.id) && e.includes(q.c)).length; }
 function draw() {
+  const h = lsGet(LS_HIST); if (Array.isArray(h)) used = new Set(h); // the saved list wins, or a second host tab would forget what this one asked
   const e = enabledCats(); const cur = S.q?.id;
   let avail = allQ().filter(q => !used.has(q.id) && e.includes(q.c) && q.id !== cur);
   if (!avail.length) avail = allQ().filter(q => !used.has(q.id) && q.id !== cur);
@@ -2571,7 +2572,7 @@ async function connect(view) {
   ballotKeyCur = null; watchBallots();
   const stale = setTimeout(() => { if (!gotRemote) setSync("stale"); }, 10000);
   if (view === "host") {
-    try { const h = await histRef.get(); if (h.exists) (h.data().used || []).forEach(id => used.add(id)); } catch {}
+    try { const h = await histRef.get(); if (h.exists) (h.data().used || []).forEach(id => used.add(id)); lsSet(LS_HIST, [...used]); } catch {}
     try { const g = await genRef.get(); if (g.exists) mergeGenerated(g.data().items || []); } catch {}
   }
   let first = true;
@@ -4047,6 +4048,7 @@ async function loadContent() {
   loaded = true;
 }
 function pickFrom(list, cur) {
+  const h = lsGet(LS_USED); if (Array.isArray(h)) used = new Set(h); // the saved list wins, or a second host tab would forget what this one asked
   let av = list.filter(x => !used.has(x.id) && x.id !== cur);
   if (!av.length) { const ids = new Set(list.map(x => x.id)), old = [...used].filter(id => ids.has(id)); old.slice(0, Math.ceil(old.length / 2)).forEach(id => used.delete(id)); av = list.filter(x => !used.has(x.id) && x.id !== cur); if (av.length) toast("You've played all of these, so they'll start repeating. Ask Claude for more in setup.", 5000); }
   if (!av.length) return null;
@@ -4095,7 +4097,7 @@ async function connect(view) {
   const live = db.doc("games/" + SLOT); usedRef = db.doc("meta/" + SLOT + "-used"); genRef = db.doc("bank/" + SLOT);
   const stale = setTimeout(() => { if (!gotRemote) setSync("stale"); }, 10000);
   if (view === "host") {
-    try { const u = await usedRef.get(); if (u.exists) (u.data().ids || []).forEach(id => used.add(id)); } catch {}
+    try { const u = await usedRef.get(); if (u.exists) (u.data().ids || []).forEach(id => used.add(id)); lsSet(LS_USED, [...used]); } catch {}
     try { const g = await genRef.get(); if (g.exists) mergeGen(g.data()); } catch {}
   }
   let first = true;
@@ -5398,7 +5400,7 @@ window.How = (() => {
   };
 })();
 /* ================= Low Air: one leaking tank goes round the divers; name something in the category to get rid of it ================= */
-const LS_SUB = "sub-state-v2", PASS = 3000, MAX_DIVERS = 16;
+const LS_SUB = "sub-state-v2", LS_PAST = "sub-used", PASS = 3000, MAX_DIVERS = 16;
 // Rules, kept free of the page so they can be tested on their own.
 const AirRules = {
   FLOOR: 6000, // whoever is handed the tank always gets at least this long
@@ -5466,8 +5468,9 @@ window.SUB = (() => {
     S.ps = named.map(p => ({...p, name: p.name.trim(), air: S.set.air, back: false, said: 0})); S.round = 0; S.win = null; S.gone = null; S.gid = uid(); S.own = !!window.Phones; tank(S.ps[Math.floor(Math.random() * S.ps.length)].id);
   }
   function tank(first) { // a new tank and a new category
+    const h = lsGet(LS_PAST); if (Array.isArray(h)) S.past = h; // the saved list wins, or a second host tab would forget what this one asked
     let open = BANK.map((_, i) => i).filter(i => !S.past.includes(BANK[i].q)); if (!open.length) { S.past = S.past.slice(-Math.floor(BANK.length / 2)); toast("You've played every category, so they're starting again.", 6000); open = BANK.map((_, i) => i).filter(i => !S.past.includes(BANK[i].q)); }
-    const ci = open[Math.floor(Math.random() * open.length)]; S.past.push(BANK[ci].q);
+    const ci = open[Math.floor(Math.random() * open.length)]; S.past.push(BANK[ci].q); lsSet(LS_PAST, S.past);
     Object.assign(S, {phase: "ready", round: S.round + 1, ci, cat: {title: BANK[ci].q}, holder: first, at: now() + 4200, endsAt: 0, passUntil: 0, hold: false, aim: false, tries: 0, no: null, used: [], log: [], calls: {}, saved: [], missed: [], last: null, k: uid()}); commit();
   }
   function open() { const f = R.fuse(S.round - 1, S.set.speed, Math.random()); S.passUntil = S.own ? 0 : now() + PASS; S.endsAt = (S.passUntil || now()) + f; S.at = now(); S.phase = "play"; S.k = uid(); commit(); }
@@ -5627,13 +5630,15 @@ window.SUB = (() => {
     result: () => S.phase === "over" && S.gid ? {k: S.gid, rows: S.ps.map(p => ({n: p.name, s: p.id === S.win ? 1e6 : p.outAt || 0, w: {wordy: p.said}}))} : null, // whoever lasted longest
     cheer: () => S.phase !== "lobby", seats: () => S.ps.filter(p => p.name.trim()).map(p => ({id: p.id, name: p.name})), lobby: () => S.phase === "lobby", card, input,
     addSeat: name => { let p = S.ps.find(x => !x.name.trim() && document.activeElement?.id !== "dn-" + x.id); if (!p) { if (S.ps.length >= MAX_DIVERS) return null; S.ps.push(p = blank()); } p.name = name; commit(); return p.id; },
-    played: () => S.past.length, forget() { S.past = []; commit(); },
+    played: () => (lsGet(LS_PAST) || S.past).length, forget() { S.past = []; lsSet(LS_PAST, []); commit(); },
     render, clock: () => null, timedOut: () => false, resume: () => live(), get S() { return S; }
   };
 })();
 /* ================= shared parts of the phone round games (Ballpark, Word Bluff): players, saving, timers, the host and TV frames ================= */
 function roundGame({slot, title, data, fresh, phases, onTick, oneRound, turn}) {
-  const app = $("#app-" + slot), LS = slot + "-state-v1"; let view = "", bc = null, lastPhase = null, bank = [], used = new Set((lsGet(slot + "-used") || []).filter(x => typeof x === "string"));
+  const app = $("#app-" + slot), LS = slot + "-state-v1"; let view = "", bc = null, lastPhase = null, bank = [], used = new Set();
+  const recall = () => { const h = lsGet(slot + "-used"); if (Array.isArray(h)) used = new Set(h.filter(x => typeof x === "string")); }; recall(); // the saved list wins, or a second host tab would forget what this one asked
+ 
   try { bc = new BroadcastChannel("party-" + slot); } catch {}
   const base = k => ({rev: k?.rev || 0, phase: "lobby", players: (k?.players || []).map(p => ({...p, score: 0})), rounds: k?.rounds || 8, sec: k?.sec || 30, round: 0, k: "", endsAt: 0, ...fresh(k)});
   const sane = s => s && typeof s === "object" && Array.isArray(s.players) && s.phase ? {...base(), ...(s = window.scrub(s)), players: s.players.filter(p => p?.id && typeof p.name === "string").map(p => ({...p, score: +p.score || 0}))} : null;
@@ -5642,7 +5647,7 @@ function roundGame({slot, title, data, fresh, phases, onTick, oneRound, turn}) {
   if (bc) bc.onmessage = e => { const d = sane(e.data); if (view !== "host" && d && d.rev >= G.S.rev) { G.S = d; G.render(); } };
   addEventListener("storage", e => { if (e.key === LS && view !== "host") { const d = sane(lsGet(LS)); if (d) { G.S = d; G.render(); } } });
   const keyOf = x => hash(normKey(JSON.stringify(x))); // remembered by what it says, so adding questions later never shuffles the memory
-  G.draw = () => { let av = bank.filter(x => !used.has(keyOf(x))); if (!av.length) { used = new Set([...used].slice(-Math.floor(bank.length / 2))); av = bank.filter(x => !used.has(keyOf(x))); /* the latest half stays out, so nothing repeats within a game */ toast("You've played every one of these, so they're starting again.", 6000); } const x = av[Math.floor(Math.random() * av.length)]; used.add(keyOf(x)); lsSet(slot + "-used", [...used]); return x; };
+  G.draw = () => { recall(); let av = bank.filter(x => !used.has(keyOf(x))); if (!av.length) { used = new Set([...used].slice(-Math.floor(bank.length / 2))); av = bank.filter(x => !used.has(keyOf(x))); /* the latest half stays out, so nothing repeats within a game */ toast("You've played every one of these, so they're starting again.", 6000); } const x = av[Math.floor(Math.random() * av.length)]; used.add(keyOf(x)); lsSet(slot + "-used", [...used]); return x; };
   G.timer = sec => { G.S.endsAt = now() + sec * 1000; G.S.k = uid(); };
   G.newGame = () => { G.S.players.forEach(p => { p.score = 0; p.w = {}; }); G.S.round = 1; G.S.gid = uid(); };
   G.credit = (id, what) => { const p = G.P(id); if (p) (p.w ||= {})[what] = (p.w[what] || 0) + 1; }; // for the awards at the end of the night
@@ -5674,7 +5679,7 @@ function roundGame({slot, title, data, fresh, phases, onTick, oneRound, turn}) {
     hide() { view = ""; app.innerHTML = ""; FX.stopConfetti(true); },
     render: () => G.render(), get S() { return G.S; },
     seats: () => G.S.players.map(p => ({id: p.id, name: p.name})), lobby: () => G.S.phase === "lobby",
-    played: () => data ? used.size : null, forget() { used.clear(); lsSet(slot + "-used", []); },
+    played: () => { recall(); return data ? used.size : null; }, forget() { used.clear(); lsSet(slot + "-used", []); },
     undo(id, k) { const t = asked(); if (view !== "host" || !t || t.fix === false || k !== G.S.k || t.m[id] == null) return; delete t.m[id]; G.commit(); }, // a player changes their mind before time's up
     result: () => G.S.phase === "over" && G.S.gid ? {k: G.S.gid, rows: G.S.players.map(p => ({n: p.name, s: p.score, w: p.w}))} : null,
     cheer: () => G.S.phase !== "lobby",
