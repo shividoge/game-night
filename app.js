@@ -2359,8 +2359,8 @@ const deco = document.createElement("div"); deco.id = "deco"; deco.setAttribute(
 const cv = document.createElement("canvas"), cx = cv.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)"), rnd = (a, b) => a + Math.random() * (b - a);
 cv.id = "amb"; cv.setAttribute("aria-hidden", "true"); deco.after(cv);
 const SHOWN = '#app-hub .scr,#app-hub[data-g=""] .booth,#app-hub:not([data-g]) .booth', pics = [0, 1, 2].map(i => { const im = new Image(); im.src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="-1 -1 26 26">${art(i)}</svg>`)}`; return im; });
-const pile = Array.from({length: 120}, (_, i) => .35 + .1 * Math.sin(i / 9) + .06 * Math.sin(i / 3.7)); // how deep the snow lies, from 0 to 1
-let W = 0, H = 0, k = 1, bits = [], nextBurst = 0, last = 0, on = false;
+const thin = Array.from({length: 120}, (_, i) => .35 + .1 * Math.sin(i / 9) + .06 * Math.sin(i / 3.7)), pile = [...thin]; // how deep the snow lies, from 0 to 1: at the start, and now
+let W = 0, H = 0, k = 1, bits = [], nextBurst = 0, last = 0, on = false, sinking = false;
 const deep = () => Math.min(H * .05, 40), born = first => mode === "snow" ? {x: rnd(0, W), y: first ? rnd(0, H) : -8, r: rnd(2, 5.5) * k, v: rnd(24, 54) * k, w: rnd(0, 6)} : {x: rnd(0, W), y: first ? rnd(0, H) : mode === "rise" ? H + 40 : -40, r: rnd(13, 24) * k, v: rnd(12, 26) * k * (mode === "rise" ? -1 : 1), w: rnd(0, 6), i: Math.floor(rnd(0, 3))};
 function measure() { const d = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; k = Math.max(1, H / 900); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } cx.setTransform(d, 0, 0, d, 0, 0); }
 function burst(t) { const x = rnd(.08, .92) * W, y = rnd(.12, .6) * H, n = mode === "sky" ? 26 : 14, big = rnd(.7, 1.2) * k, col = c[Math.floor(rnd(0, 3))]; for (let i = 0; i < n; i++) { const a = i / n * 6.283, v = (mode === "sky" ? 150 * (i % 2 ? 1 : .6) : rnd(10, 60)) * big; bits.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: (mode === "sky" ? 3 : rnd(14, 36)) * big, col: col === "#FFFFFF" ? c[0] : col, at: t}); } nextBurst = t + rnd(3000, 6000); }
@@ -2374,7 +2374,10 @@ function frame(t) {
     bits = bits.slice(0, n).map(b => { b.y += b.v * dt; b.x += Math.sin(t / 1400 + b.w) * b.r * dt * 3; if (mode !== "snow") return b.y > H + 40 || b.y < -40 ? born() : b;
       const i = Math.floor(b.x / W * pile.length); if (b.y < H - (pile[i] || 0) * deep()) return b; for (let j = -3; j <= 3; j++) if (i + j in pile) pile[i + j] = Math.min(1, pile[i + j] + .04 * (1 - Math.abs(j) / 4)); return born(); });
     for (const b of bits) if (mode === "snow") flake(b); else { cx.save(); cx.globalAlpha = .28; cx.translate(b.x, b.y); cx.rotate(Math.sin(t / 1900 + b.w) * .35); cx.drawImage(pics[b.i], -b.r, -b.r, b.r * 2, b.r * 2); cx.restore(); }
-    if (mode === "snow") drift();
+    if (mode === "snow") { // once it's full it sinks away over a few seconds, and starts again
+      const over = pile.reduce((n, p, i) => n + p - thin[i], 0) / pile.length; if (over > .55) sinking = true; else if (over < .03) sinking = false;
+      if (sinking) pile.forEach((p, i) => pile[i] -= (p - thin[i]) * Math.min(1, dt * .9)); drift();
+    }
   }
   cx.globalAlpha = 1;
 }
@@ -4908,10 +4911,22 @@ const TUNES = {
   ww: {bpm: 96, prog: [0, 5, 0, 5], bass: "x..x.x..", arp: "3..2..1.", drum: "k.hks.h.", oct: 1, wave: "square", len: .18}, // strut
   pc: {bpm: 112, prog: [0, 0, 3, 4], bass: "x...x...", arp: "0123.21.", drum: "k.hhs.hh", oct: 2, wave: "triangle", len: .12}, // scribbling
   ol: {bpm: 70, prog: [5, 4, 3, 4], bass: "x.....x.", arp: "...2...1", drum: "....s...", oct: 1, wave: "sine", len: 1.1}, // interrogation
-  im: {bpm: 88, prog: [5, 5, 1, 4], bass: "xx....xx", arp: "...0.1..", drum: "k.....h.", oct: 1, wave: "square", len: .1} // tiptoeing
+  im: {bpm: 88, prog: [5, 5, 1, 4], bass: "xx....xx", arp: "...0.1..", drum: "k.....h.", oct: 1, wave: "square", len: .1}, // tiptoeing
+  // The lobby at Christmas: Jingle Bells, Deck the Halls, Good King Wenceslas, all long out of copyright. One letter a step (g a b are below c, capitals above f, # is F sharp), - holds the note
+  christmas: {bpm: 104, chords: "0000304400003040004000404044003000300030003040030", song: "e-e-e--- e-e-e--- e-G-c--d e------- f-f-f--f f-e-e-ee e-d-d-e- d---G--- e-e-e--- e-e-e--- e-G-c--d e------- f-f-f--f f-e-e-ee G-G-f-d- c-------" +
+    " G--fe-d- c-d-e-c- defde--d c-b-c--- G--fe-d- c-d-e-c- defde--d c-b-c--- d--ef-d- e--fG-d- e#G-ABC- B-A-G--- G--fe-d- c-d-e-c- AAAAG--f e-d-c---" +
+    " c-c-c-d- c-c-g--- a-g-a-b- c---c--- c-c-c-d- c-c-g--- a-g-a-b- c---c--- G-f-e-d- e-d-c--- a-g-a-b- c---c--- g-g-a-b- c-c-d--- G-f-e-d- c---f--- c-------"}
 };
 const notesAt = (t, i) => {
-  const s = i % 8, root = t.prog[Math.floor(i / 8) % 4], out = [], hz = (d, oct) => 65.41 * 2 ** (oct + Math.floor(d / 7) + [0, 2, 4, 5, 7, 9, 11][d % 7] / 12);
+  const s = i % 8, root = t.song ? +t.chords[Math.floor(i / 8) % t.chords.length] : t.prog[Math.floor(i / 8) % 4], out = [], hz = (d, oct) => 65.41 * 2 ** (oct + Math.floor(d / 7) + [0, 2, 4, 5, 7, 9, 11][d % 7] / 12);
+  if (t.song) {
+    const all = t.song.replaceAll(" ", ""), at = i % all.length, up = {g: -5, a: -3, b: -1, c: 0, d: 2, e: 4, f: 5, "#": 6, G: 7, A: 9, B: 11, C: 12}[all[at]];
+    if (up !== undefined) out.push({tune: 1, f: 523.25 * 2 ** (up / 12), type: "triangle", dur: /^.-*/.exec(all.slice(at))[0].length * 30 / t.bpm + .25, g: .028, wet: .45});
+    if (s % 4 === 0) out.push({f: hz(root, 0), type: "triangle", dur: .45, g: .05, wet: .1});
+    if (s % 4 === 2) for (const d of [2, 4]) out.push({f: hz(root + d, 1), type: "sine", dur: .3, g: .02, wet: .2});
+    if (s % 2 === 0) out.push({dur: .07, g: .008, filt: {type: "highpass", f: 7000, q: 1}, wet: .2}); // sleigh bells
+    return out;
+  }
   if (t.bass[s] === "x") out.push({f: hz(root, 0), type: "triangle", dur: .4, g: .06, wet: .1});
   if (t.arp[s] !== ".") out.push({f: hz(root + [0, 2, 4, 7][t.arp[s]], t.oct), type: t.wave, dur: t.len, g: t.wave === "square" ? .012 : .03, wet: .4});
   if (t.drum[s] !== ".") out.push({k: {f: 120, f2: 50, dur: .16, g: .06, wet: 0}, s: {dur: .12, g: .03, filt: {type: "bandpass", f: 1800, q: .7}, wet: .1}, h: {dur: .05, g: .02, filt: {type: "highpass", f: 7000, q: 1}, wet: 0}}[t.drum[s]]);
@@ -6208,7 +6223,7 @@ window.Hub = (() => {
   let beat = 0; const ME = uid(), mine = () => lsGet("party-tv")?.id === ME; // with two TV windows open, one of them does the talking
   setInterval(() => {
     if (now() - beat > 800) { beat = now(); tally(); if (view === "screen") { tvJoin(); const t = tv(); if (!t || t.id === ME || AU.on && !t.sound) lsSet("party-tv", {at: beat, sound: AU.on, id: ME}); } else if (view === "host") { if (!cur) tvDot(); if (dareDlg.open && dareDlg.dataset.tv !== String(!!tv())) dareSync(); } }
-    Music.tick(!ptr.quiet && view === "screen" && mine() ? game() || "home" : null);
+    Music.tick(!ptr.quiet && view === "screen" && mine() ? (!cur || (cur.lobby?.() ?? !cur.resume())) && TUNES[SEASON.key] ? SEASON.key : game() || "home" : null); // a season with its own tune plays it until the game starts
     if (!cur || view !== "screen") return;
     Countdown.step(cur.clock(), cur.timedOut(), s => { if (AU.on) SFX.beep(s); }, () => { if (AU.on) SFX.alarm(); });
   }, 100);
