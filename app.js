@@ -4028,6 +4028,9 @@ const team = id => S.teams.find(t => t.id === id) || S.teams[0];
 const other = id => id === "A" ? "B" : "A";
 const membersOf = id => (team(id)?.members || "").split(",").map(x => x.trim()).filter(Boolean);
 const teamWith = name => S.teams.find(t => membersOf(t.id).some(n => n.toLowerCase() === name.toLowerCase()))?.id || null;
+const canPick = name => S.phase === "lobby" || (S.phase !== "over" && !teamWith(name)); // no switching once it starts, but a late arrival can still pick
+const buzzKey = () => S.H.bk || S.H.board.id; // a game saved before the buzzers has no key
+const canBuzz = name => { const H = S.H, t = teamWith(name); return S.phase === "hive" && H.sub === "faceoff" && !H.buzz && !!t && !H.out?.includes(t); };
 const tName = id => team(id)?.name || id;
 const hPreset = () => HIVE_PRESETS[S.settings.hive] || HIVE_PRESETS.std;
 const hMult = () => hPreset().m;
@@ -4183,7 +4186,7 @@ function label(fn, args) {
     case "lClock": return S.L?.clock?.running ? "Pause clock" : "Start clock";
     case "joinTeam": return args[0] + " → " + tName(args[1]);
     case "moveMember": return "Move " + args[0];
-    default: return ({startLinks: "Start Missing Links", startHive: "Start Hive Mind", nextLadder: "Next ladder", nextBoard: "Next board", stealFail: "Steal failed", faceMiss: "Face-off miss", finish: "End game", toLobby: "Back to setup", startOver: "Start over", extraRound: "Tie-breaker", adjBank: "Bank change", adjStrikes: "Strikes change", setPlaying: "Playing team change", skipPuzzle: "Skip puzzle"})[fn] || fn;
+    default: return ({startLinks: "Start Missing Links", startHive: "Start Hive Mind", nextLadder: "Next ladder", nextBoard: "Next board", stealFail: "Steal failed", faceMiss: "Face-off miss", hBuzz: "Buzz", faceNext: "Buzzers", showQ: "Show question", finish: "End game", toLobby: "Back to setup", startOver: "Start over", extraRound: "Tie-breaker", adjBank: "Bank change", adjStrikes: "Strikes change", setPlaying: "Playing team change", skipPuzzle: "Skip puzzle"})[fn] || fn;
   }
 }
 function act(fn, ...args) {
@@ -4227,7 +4230,7 @@ function solveGiven(i) { S.L.rev[i] = S.L.rev[i].map(() => true); S.L.solved[i] 
 function newBoard() {
   const b = pickFrom(allH(), S.H?.board?.id); if (!b) { toast("No answer boards loaded."); return false; }
   const a = [...b.a].sort((x, y) => y[1] - x[1]).slice(0, 8);
-  Object.assign(S.H, {board: {id: b.id, q: b.q, a}, shown: a.map(() => false), strikes: 0, bank: 0, playing: null, sub: "faceoff", stealer: null, result: null});
+  Object.assign(S.H, {board: {id: b.id, q: b.q, a}, shown: a.map(() => false), strikes: 0, bank: 0, playing: null, sub: "faceoff", stealer: null, result: null, buzz: null, out: [], bk: uid(), hush: true});
   return true;
 }
 function award(t, how) { const H = S.H; team(t).score += H.bank; H.result = {team: t, pts: H.bank, how}; H.sub = "award"; S.flash = {k: "award", at: now(), team: t, pts: H.bank, how}; }
@@ -4256,14 +4259,17 @@ const A = {
   nextLadder() { if (lTotal() && S.L.round >= lTotal()) return A.finish(); S.L.round++; S.L.control = S.L.round % 2 ? "A" : "B"; newLadder(); },
   startHive() { S.recorded = false; S.gid = uid(); S.game = "hive"; S.phase = "hive"; S.teams.forEach(t => t.score = 0); S.winner = null; S.L = null; S.H = {round: 1}; if (!newBoard()) S.phase = "lobby"; },
   hReveal(i) {
-    const H = S.H; if (!H || H.shown[i]) return; H.shown[i] = true;
+    const H = S.H; if (!H || H.shown[i]) return; H.shown[i] = true; H.hush = false;
     if (H.sub === "award") { flash("reveal", {i, pts: 0, late: true}); return; }
     const pts = H.board.a[i][1] * mult(); H.bank += pts; flash("reveal", {i, pts});
     if (H.sub === "steal") return award(H.stealer, "steal");
     if (H.sub === "play" && H.shown.every(Boolean)) award(H.playing, "clear");
   },
-  faceMiss() { if (S.H?.sub === "faceoff") flash("x", {n: 1, solo: true}); },
-  choosePlay(t) { if (S.H?.sub !== "faceoff") return; S.H.playing = t; S.H.sub = "play"; flash("play", {team: t}); if (S.H.shown.every(Boolean)) award(t, "clear"); },
+  showQ() { if (S.H) S.H.hush = false; }, // until then only the host sees the question, so hearing it is a surprise
+  faceMiss() { if (S.H?.sub !== "faceoff") return; S.H.hush = false; if (S.H.buzz) A.faceNext(); flash("x", {n: 1, solo: true}); },
+  hBuzz(name) { if (!canBuzz(name)) return; const H = S.H, t = teamWith(name); H.buzz = {name, t}; H.hush = false; H.bk = uid(); flash("buzz", {team: t, name}); },
+  faceNext() { const H = S.H; if (H?.sub !== "faceoff" || !H.buzz) return; H.out = H.out?.length ? [] : [H.buzz.t]; H.buzz = null; H.bk = uid(); }, // the other team's buzzers, then everyone's again
+  choosePlay(t) { if (S.H?.sub !== "faceoff") return; S.H.playing = t; S.H.sub = "play"; S.H.hush = false; flash("play", {team: t}); if (S.H.shown.every(Boolean)) award(t, "clear"); },
   strike() { const H = S.H; if (H?.sub !== "play") return; H.strikes = Math.min(3, H.strikes + 1); flash("x", {n: H.strikes}); if (H.strikes >= 3) { H.sub = "steal"; H.stealer = other(H.playing); } },
   stealFail() { if (S.H?.sub !== "steal") return; award(S.H.playing, "defend"); S.flash.miss = true; },
   nextBoard() { if (hTotal() && S.H.round >= hTotal()) return A.finish(); S.H.round++; newBoard(); },
@@ -4277,7 +4283,7 @@ const A = {
     if (S.winner) m[S.winner] = (m[S.winner] || 0) + 1; m.games.push({g: S.game, w: S.winner, s: [a.score, b.score]}); S.recorded = true;
   },
   joinTeam(name, t) { // a player picked a team on their phone, or the host moved them
-    name = String(name).replace(/,/g, "").trim(); if (S.phase !== "lobby" || !name || !["A", "B"].includes(t)) return;
+    name = String(name).replace(/,/g, "").trim(); if (!canPick(name) || !name || !["A", "B"].includes(t)) return;
     for (const x of S.teams) x.members = membersOf(x.id).filter(n => n.toLowerCase() !== name.toLowerCase()).join(", ");
     team(t).members = [...membersOf(t), name].join(", ");
   },
@@ -4386,7 +4392,9 @@ function hostHive() {
   const list = b.a.map((x, i) => `<button class="ans ${H.shown[i] ? "on" : ""}" data-act="hReveal" data-args="[${i}]" ${H.shown[i] ? "disabled" : ""}><span class="n">${i + 1}</span>${esc(x[0])}<b class="num">${+x[1] * m || 0}</b></button>`).join("");
   const strikes = `<div class="strk">${[1, 2, 3].map(n => `<i class="${H.strikes >= n ? "on" : ""}">✕</i>`).join("")}</div>`;
   let ctrl = "";
-  if (H.sub === "faceoff") ctrl = `<h3>Face-off<small>Reveal what the two buzzers say, then pick who plays</small></h3>
+  if (H.sub === "faceoff") ctrl = `<h3 class="${H.buzz ? "t" + H.buzz.t : ""}">${H.buzz ? `<span class="tc">${esc(H.buzz.name)}</span> buzzed first` : "Face-off"}<small>${H.buzz ? `For ${esc(tName(H.buzz.t))}. ` : window.Phones ? (H.out?.length ? `Only ${esc(tName(other(H.out[0])))} can buzz now. ` : "Everyone's buzzer is on. ") : ""}Reveal what the two buzzers say, then pick who plays</small></h3>
+    ${H.hush ? `<p class="note"><b>Only you can see the question.</b> Read it out loud. It goes on the TV when ${window.Phones ? "someone buzzes, or when " : ""}you show it.</p><button class="big-cta" data-act="showQ">Show the question on the TV</button>` : ""}
+    ${H.buzz ? `<button class="ghost-cta" data-act="faceNext">${H.out?.length ? "Open everyone's buzzers again" : `Let ${esc(tName(other(H.buzz.t)))} buzz`}</button>` : ""}
     <button class="key no sm" data-act="faceMiss">Not on the board<small>Shows an ✕, no strike</small></button>
     <div class="pad">${S.teams.map(t => `<button class="key tm t${t.id} sm" data-act="choosePlay" data-args='["${t.id}"]'>${esc(t.name)} play</button>`).join("")}</div>`;
   else if (H.sub === "play") ctrl = `<h3 class="t${H.playing}"><span class="tc">${esc(tName(H.playing))}</span> playing<small>Tap answers as they get them</small></h3>${strikes}
@@ -4541,15 +4549,16 @@ function screenHive(f, isNew) {
   const ctl = H.sub === "steal" ? H.stealer : H.playing;
   const label = H.sub === "steal" ? "Steal" : H.sub === "award" ? "" : "Playing";
   const center = `<div class="kicker">Hive Mind · board ${ofTotal(H.round, hTotal())}</div><div class="bankbox"><small>Bank</small><span class="ledwin gold"><b class="led gold num" id="hbank">${H.bank}</b></span>${m > 1 ? `<em>×${m} points</em>` : ""}</div>`;
-  const foot = H.sub === "faceoff" ? `<div class="status">Face-off · first to buzz in</div>`
+  const foot = H.sub === "faceoff" ? H.buzz ? `<div class="status t${H.buzz.t}"><b>${esc(H.buzz.name)}</b> buzzed first</div>` : `<div class="status">Face-off · ${H.out?.length ? `${esc(tName(other(H.out[0])))}, buzz in` : "first to buzz in"}</div>`
     : H.sub === "play" ? `<div class="hfoot"><div class="status t${H.playing}"><b>${esc(tName(H.playing))}</b> playing</div><div class="strikes">${[1, 2, 3].map(k => `<i class="${H.strikes >= k ? "on" : ""}">✕</i>`).join("")}</div></div>`
     : H.sub === "steal" ? `<div class="hfoot"><div class="status t${H.stealer}"><b>${esc(tName(H.stealer))}</b> can steal with one answer</div><div class="strikes">${[1, 2, 3].map(() => `<i class="on">✕</i>`).join("")}</div></div>`
     : `<div class="status done t${H.result?.team}"><b>${esc(tName(H.result?.team))}</b> take ${H.result?.pts ?? 0}</div>`;
   let overlay = "";
   if (isNew && f.k === "x") overlay = `<div class="xover">${Array.from({length: f.solo ? 1 : f.n}, () => "<i>✕</i>").join("")}</div>`;
   if (isNew && f.k === "award") overlay = (f.miss ? `<div class="xover"><i>✕</i></div>` : "") + `<div class="banner t${f.team}"><div><small>${f.how === "steal" ? "Stolen" : f.how === "defend" ? "Steal failed" : "Board cleared"}</small><b>${esc(tName(f.team))} +${f.pts}</b></div></div>`;
+  if (isNew && f.k === "buzz") overlay = `<div class="banner t${f.team}"><div><small>Buzzed first</small><b>${esc(f.name)}</b></div></div>`;
   if (isNew && f.k === "play") overlay = `<div class="banner t${f.team}"><div><small>Playing this board</small><b>${esc(tName(f.team))}</b></div></div>`;
-  return `<div class="gstage">${scorebar(center, H.sub === "award" ? null : ctl, label, isNew && f.k === "award" ? f.team : null)}<div class="hivewrap"><div class="hq lit-ice">${esc(b.q)}</div><div class="board" style="--r:${rowsN}">${slots}</div>${foot}</div></div>${overlay}`;
+  return `<div class="gstage">${scorebar(center, H.sub === "award" ? null : ctl, label, isNew && f.k === "award" ? f.team : null)}<div class="hivewrap"><div class="hq lit-ice">${H.hush ? "Listen to the host" : esc(b.q)}</div><div class="board" style="--r:${rowsN}">${slots}</div>${foot}</div></div>${overlay}`;
 }
 function screenCtrl() { return `<div class="scr-ctrl" id="sctrl">${syncChip()}<button id="sfx">${AU.on ? "Sound on (M)" : "Turn sound on"}</button><button id="fs">Full screen (F)</button></div>`; }
 function renderScreen() {
@@ -4585,7 +4594,7 @@ function renderScreen() {
 }
 function playFx(f) {
   if (!AU.on) return;
-  ({correct: () => { SFX.ding(); SFX.correct(6); }, wrong: () => { if (!f.time) SFX.strike(); }, given: SFX.whoosh, reveal: () => f.late ? SFX.flip() : SFX.ding(), x: SFX.strike, play: SFX.whoosh, award: () => { if (f.miss) SFX.strike(); SFX.bank(); setTimeout(() => AU.on && SFX.fanfare(), 350); }, win: () => {}}[f.k] || (() => {}))();
+  ({correct: () => { SFX.ding(); SFX.correct(6); }, wrong: () => { if (!f.time) SFX.strike(); }, given: SFX.whoosh, reveal: () => f.late ? SFX.flip() : SFX.ding(), x: SFX.strike, buzz: () => { SFX.thump(); SFX.ding(); }, play: SFX.whoosh, award: () => { if (f.miss) SFX.strike(); SFX.bank(); setTimeout(() => AU.on && SFX.fanfare(), 350); }, win: () => {}}[f.k] || (() => {}))();
 }
 function fxFor(f) {
   const tc = id => id === "B" ? ["#131313", "#FFC79E", "#D9742B"] : ["#131313", "#D5ACFF", "#A47CE6"];
@@ -4607,7 +4616,7 @@ function centerOf(el) { if (!el) return null; const r = el.getBoundingClientRect
 addEventListener("resize", () => { if (VIEW() === "screen") render(); });
 
 /* ---------- boot ---------- */
-let connectedFor = null;
+let connectedFor = null, race = null;
 async function boot() {
   const v = VIEW();
   if (v === "host") { const u = lsGet(LS_USED); if (Array.isArray(u)) u.forEach(id => used.add(id)); mergeGen(lsGet(LS_GEN)); }
@@ -4634,10 +4643,13 @@ return {
   played: () => (lsGet(LS_USED) || []).length, forget() { used.clear(); lsSet(LS_USED, []); Hub.db().then(d => d?.doc("meta/" + SLOT + "-used").set({ids: []})).catch(e => console.warn(e)); },
   teamCard(name) {
     const t = teamWith(name);
-    if (S.phase === "lobby") return {t: "team", opts: S.teams.map(x => [x.id, x.name]), cur: t};
-    return {t: "wait", h: t ? `You're on ${tName(t)}` : "Watch the TV", p: t ? "Play out loud with your team. Your phone isn't needed for this game." : "The game has started. Ask the host to add you to a team."};
+    if (canPick(name)) return {t: "team", opts: S.teams.map(x => [x.id, x.name]), cur: t};
+    const H = S.H; if (S.phase === "hive" && t && H.sub === "faceoff") return H.buzz ? {t: "wait", h: H.buzz.t === t && H.buzz.name === name ? "You're up" : `${H.buzz.name} buzzed first`, p: H.buzz.name === name ? "Say your answer out loud." : `They're answering for ${tName(H.buzz.t)}.`, ...(H.buzz.name === name ? {buzz: H.bk} : {})}
+      : {t: "buzz", k: buzzKey(), h: H.hush ? "Listen to the host" : H.board.q, on: !H.out?.includes(t), p: H.out?.includes(t) ? `${tName(other(t))} get a go now.` : `You're on ${tName(t)}. Tap as soon as you have an answer.`};
+    return {t: "wait", h: t ? `You're on ${tName(t)}` : "Watch the TV", p: t ? (S.phase === "hive" ? "Play out loud with your team. Your buzzer comes back for the next face-off." : "Play out loud with your team. Your phone isn't needed for this game.") : "The game has started. Ask the host to add you to a team."};
   },
-  pickTeam: (name, t) => { if (VIEW() === "host" && S.phase === "lobby" && ["A", "B"].includes(t) && teamWith(name) !== t) act("joinTeam", name, t); },
+  teamInput: (name, m) => { if (VIEW() === "host" && canBuzz(name) && m.k === buzzKey()) (race ||= Phones.buzzRace((who, k) => { if (canBuzz(who) && k === buzzKey()) act("hBuzz", who); }))(m.k, name, m.b); },
+  pickTeam: (name, t) => { if (VIEW() === "host" && canPick(name) && ["A", "B"].includes(t) && teamWith(name) !== t) act("joinTeam", name, t); },
   result: () => S.phase === "over" && S.gid ? {k: S.gid, team: true, rows: S.teams.flatMap(t => membersOf(t.id).map(n => ({n, s: +(t.score > 0 && (!S.winner || S.winner === t.id))})))} : null, // a draw is a win for both
   resume: () => S.phase === "links" ? "links" : S.phase === "hive" ? "hive" : false
 };
@@ -4906,6 +4918,7 @@ const TUNES = {
   links: {bpm: 78, prog: [0, 4, 5, 3], bass: "x.......", arp: "0123....", drum: "........", oct: 2, wave: "triangle", len: .9}, // climbing a ladder
   hive: {bpm: 118, prog: [0, 3, 0, 4], bass: "x.x.x.x.", arp: ".2.2.3.1", drum: "khshkhsh", oct: 2, wave: "triangle", len: .14}, // game show
   sub: {bpm: 60, prog: [5, 3, 5, 4], bass: "x.......", arp: "0..2..1.", drum: "........", oct: 1, wave: "sine", len: 1.8}, // under water
+  bb: {bpm: 122, prog: [0, 3, 1, 4], bass: "x..xx...", arp: "0.12.3.2", drum: "k.hsk.sh", oct: 2, wave: "triangle", len: .22}, // quiz show
   bp: {bpm: 100, prog: [0, 1, 4, 0], bass: "x..x..x.", arp: "..1.2...", drum: "k..hs..h", oct: 2, wave: "triangle", len: .2},
   wb: {bpm: 84, prog: [5, 1, 4, 0], bass: "x..x.x.x", arp: ".0.1.2.1", drum: "..h...h.", oct: 1, wave: "triangle", len: .3}, // smoky jazz
   ha: {bpm: 132, prog: [0, 5, 1, 4], bass: "x.x.x.x.", arp: ".1.2.1.3", drum: "k.s.k.s.", oct: 2, wave: "square", len: .06}, // clown car
@@ -5076,6 +5089,12 @@ const ON_PLAY = /\/play\/(index\.html)?$/.test(location.pathname), SITE = () => 
 const playURL = () => new URL("play/", SITE()).href, playShort = () => playURL().replace(/^https?:\/\//, "").replace(/\/$/, "");
 const joinHash = () => { const m = /^#j=([\w-]{16})\.([\w-]{87})$/.exec(location.hash); return m && {room: m[1], pub: m[2]}; };
 const CHEERS = ["Ha ha", "No way", "Robbed", "Well played"]; // small stickers a phone can put on the TV
+// The earliest thumb wins, not the fastest connection: each phone says when it was tapped, on the host's clock. A time that can't be right counts from when it arrived.
+const buzzFirst = (all, open) => {
+  const when = x => x.at >= open && x.at <= x.got ? x.at : x.got;
+  return [...all].sort((a, b) => when(a) - when(b))[0].who;
+};
+const buzzRace = done => { let key = null, all = []; return (k, who, at, open = 0) => { if (k !== key) { key = k; all = []; } if (all.some(x => x.who === who)) return; all.push({who, at, got: now()}); if (all.length === 1) setTimeout(() => { if (key !== k) return; key = null; done(buzzFirst(all, open), k); }, 300); }; }; // a short wait lets slower phones be heard
 window.Phones = (() => {
   const LS = "gn-room", MAX = 30, HERE = 20000; let link = null, room = null, roster = [], live = 0, started = false; const seen = {}, last = {}, dlg = document.createElement("dialog");
   dlg.id = "phones"; dlg.setAttribute("aria-labelledby", "phones-h"); document.body.append(dlg);
@@ -5133,6 +5152,7 @@ window.Phones = (() => {
     if (m.a === "cheer") return cheer(x, m.i);
     if (m.a === "act" || m.a === "undo") { // both get sent again until they land, so a late copy of an old one must not undo a newer one
       const id = bind(x), n = Number.isFinite(m.n) ? m.n : 0, o = order[pid] ||= {act: 0, undo: 0};
+      if (m.a === "act" && !mod()?.seats) return void mod()?.teamInput?.(x.name, m); // a team game knows players by name
       if (id && (m.a === "undo" ? n > o.act : !n || n > o.undo)) { o[m.a] = Math.max(o[m.a], n); if (m.a === "act") mod().input(id, m); else mod().undo?.(id, m.k); } }
     push(x, m.a !== "hi" || !!m.need);
   }
@@ -5178,7 +5198,7 @@ window.Phones = (() => {
   /* the TV runs in the host's browser, so it reads the join link from there */
   const tvQR = () => { const s = lsGet(LS); return s?.room && s.keys?.pub ? `<div class="tvjoin">${qr(`${playURL()}#j=${s.room}.${s.keys.pub}`)}<p>Scan, or go to</p><b class="tvurl">${playShort().split("/").map(esc).join("/<wbr>")}</b><p>and type</p><b class="tvcode">${esc(s.code || "")}</b></div>` : ""; };
   function tvJoin(show) { let e = $("#tvjoin"); document.body.classList.toggle("tvj", !!show && !!lsGet(LS)?.room); if (!show) return e?.remove(); if (!e) { e = document.createElement("div"); e.id = "tvjoin"; document.body.append(e); } const s = (lsGet(LS)?.room || "") + (lsGet(LS)?.code || ""); if (e.dataset.r !== s) { e.dataset.r = s; e.innerHTML = tvQR(); } }
-  return {start, tvJoin, has: (g, id) => { const x = owner(g, id); return !!x && here(x); }, qrPanel: () => room ? qr(url()) : "", flush: () => tick(), code: () => code, get roster() { return roster; }};
+  return {start, tvJoin, buzzRace, has: (g, id) => { const x = owner(g, id); return !!x && here(x); }, qrPanel: () => room ? qr(url()) : "", flush: () => tick(), code: () => code, get roster() { return roster; }};
 })();
 /* ================= the player's phone ================= */
 window.Play = (() => {
@@ -5192,7 +5212,8 @@ window.Play = (() => {
     const reading = guide !== null;
     const before = JSON.stringify({...c, left: 0}), after = JSON.stringify({...m, left: 0});
     if (Number.isFinite(m.left)) until = now() + m.left; else until = 0;
-    const buzzed = c?.buzz; c = m; if (c.k + c.t !== key) { key = c.k + c.t; sent = sel = guide = null; typing = {}; ink = []; if (["num", "text", "three", "draw", "choose", "vote"].includes(c.t) && !c.done) navigator.vibrate?.(120); }
+    if (bestRtt === 1e9 && m.t !== "join") send({a: "sync", t: now()}); // the host only answers phones that have joined
+    const buzzed = c?.buzz; c = m; if (c.k + c.t !== key) { key = c.k + c.t; sent = sel = guide = null; typing = {}; ink = []; if (["num", "text", "three", "draw", "choose", "vote"].includes(c.t) && !c.done || c.on) navigator.vibrate?.(120); }
     if (c.buzz && c.buzz !== buzzed) navigator.vibrate?.([120, 80, 120]);
     if (!c.guide) guide = null;
     if (c.t === "join" && c.msg) err = String(c.msg); if (c.t === "wait" || (sent?.a === "undo" ? !c.done : c.done)) sent = sel = null;
@@ -5214,7 +5235,7 @@ window.Play = (() => {
   }
   const list = v => Array.isArray(v) ? v.slice(0, 40) : [];
   const opts = (o, cls = "") => `<div class="vlist">${o.map(([id, n]) => `<button class="vbtn ${cls}" data-opt="${esc(id)}">${esc(n)}</button>`).join("")}</div>`;
-  const under = () => !c || sent || !(c.done || c.t === "wait") ? "" : `${list(c.wait).length ? `<p class="note waiting">Waiting for ${list(c.wait).map(esc).join(", ").replace(/, ([^,]*)$/, " and $1")}</p>` : ""}${Number.isFinite(c.pts) && !c.over ? `<p class="standing"><b>${c.pts} point${c.pts === 1 ? "" : "s"}</b><span>${c.tied ? "Joint " : ""}${nth(c.place)} of ${+c.of}</span></p>` : ""}${c.cheer ? `<div class="cheer" role="group" aria-labelledby="cheerh"><p class="note" id="cheerh">Send a reaction to the TV</p>${CHEERS.map((x, i) => `<button class="pick" data-cheer="${i}">${x}</button>`).join("")}</div>` : ""}`;
+  const under = () => !c || sent || !(c.done || c.t === "wait") ? "" : `${list(c.wait).length ? `<p class="note waiting">Waiting for ${list(c.wait).map(esc).join(", ").replace(/, ([^,]*)$/, " and $1")}</p>` : ""}${Number.isFinite(c.pts) && !c.over ? `<p class="standing"><b>${c.cash ? cash(c.pts) : `${c.pts} point${c.pts === 1 ? "" : "s"}`}</b><span>${c.tied ? "Joint " : ""}${nth(c.place)} of ${+c.of}</span></p>` : ""}${c.cheer ? `<div class="cheer" role="group" aria-labelledby="cheerh"><p class="note" id="cheerh">Send a reaction to the TV</p>${CHEERS.map((x, i) => `<button class="pick" data-cheer="${i}">${x}</button>`).join("")}</div>` : ""}`;
   const upNext = () => GAMES[c.g] ? `Up next: ${GAMES[c.g].name}` : "The host is picking a game";
   function drawGuide() { // rules to read while waiting. It closes by itself as soon as there's something to do
     const h = `<div class="booth guide"><div class="bhead"><b>${guide ? GAMES[guide].name : "The games"}</b></div><p class="note" id="pconn" role="status"></p><p class="note" id="upnext" role="status"></p>${guide ? `<p>${GAMES[guide].how}</p>${How.pages(guide)}<button class="big-cta" data-guide="">See the other games</button>` : `<h2>How the games work</h2><p class="note">Tap a game to see its rules.</p><div class="vlist">${Object.entries(GAMES).map(([k, g]) => `<button class="vbtn" data-guide="${k}" data-c="${k}"><span class="gpic" aria-hidden="true">${ART[k]}</span><span><b>${g.name}</b><small>${g.how}</small></span></button>`).join("")}</div>`}<button class="ghost-cta" data-guideoff>Close the rules</button></div>`;
@@ -5228,30 +5249,36 @@ window.Play = (() => {
     if (!c) b = `<div class="panel"><h2>${live ? "Waiting for the host" : "Connecting"}</h2><p class="note">${live ? "The host needs Game Night open on their laptop." : "This takes a few seconds. If it stays here, try mobile data instead of Wi-Fi."}</p></div>`;
     else if (t === "join") b = `<form class="panel" id="joinform"><h2>What's your name?</h2><label class="note" for="jname">Use the name the host knows you by.</label><input class="fld" id="jname" maxlength="14" autocomplete="off" autocapitalize="words" enterkeyhint="go" value="${esc(typed || lsGet("gn-me-" + j.room)?.name || "")}" ${err ? `aria-describedby="jerr" aria-invalid="true"` : ""}>${err ? `<p class="note lit-red" id="jerr" role="alert">${esc(err)}</p>` : ""}<button class="big-cta">Join</button></form>`;
     else if (t === "team") b = `<div class="panel"><h2>Pick your team</h2><p class="note">${c.cur ? "Tap the other team to switch. The host can move you too." : "Tap the team you're on."}</p><div class="vlist">${list(c.opts).map(([id, n]) => `<button class="vbtn ${id === c.cur ? "on" : ""}" data-opt="${esc(id)}" aria-pressed="${id === c.cur}">${esc(n)}${id === c.cur ? "<small>You're on this team</small>" : ""}</button>`).join("")}</div></div>`;
+    else if (t === "buzz") { const soon = c.on ? Math.min(600, (+c.at || 0) - now() - offset) : 0, on = c.on && soon <= 0; if (soon > 0) setTimeout(draw, soon); // every phone wakes up at the same moment
+      b = `<h2 class="phq">${esc(c.h)}</h2><button class="buzzer" data-buzz ${on && !sent ? "" : "disabled"}>${sent ? "Buzzed" : on ? "Buzz" : "Wait"}</button><p class="note">${esc(c.p)}</p>`; }
     else if (sent) b = `<div class="panel"><h2>Sending</h2><p class="note">Hold on a second.</p></div>`;
     else if (c.done) b = `<div class="panel"><h2>${t === "vote" ? "Vote cast" : "Locked in"}</h2>${c.mine ? `<p class="mine">${esc(c.mine)}</p>` : ""}<p class="note">${t === "vote" ? "Only the host can see who you picked." : "Look at the TV."}</p>${c.edit ? `<button class="ghost-cta" data-undo>${["vote", "choose"].includes(t) ? "Change my vote" : "Change my answer"}</button>` : ""}</div>`;
-    else if (t === "num") b = `<h2 class="phq">${esc(c.q)}</h2><form class="typeans" id="ansform"><input class="fld ansin" id="ansin" inputmode="decimal" autocomplete="off" aria-label="Your guess" placeholder="Your guess${c.unit ? ` (${esc(c.unit)})` : ""}"><button class="big-cta">Lock in</button></form>`;
+    else if (t === "num") b = `<h2 class="phq">${esc(c.q)}</h2><form class="typeans" id="ansform"><input class="fld ansin" id="ansin" inputmode="decimal" autocomplete="off" aria-label="${esc(c.lab || "Your guess")}" placeholder="${esc(c.lab || "Your guess")}${c.unit ? ` (${esc(c.unit)})` : ""}"><button class="big-cta">Lock in</button></form>`;
     else if (t === "text") b = `<h2>${esc(c.h)}</h2><p class="note">${esc(c.p || "")}</p>${c.ink ? `<svg class="seen" viewBox="-12 -12 536 536" role="img" aria-label="The drawing to describe"><path id="seen"/></svg>` : ""}<form class="typeans" id="ansform"><textarea class="fld ansin" id="ansin" rows="3" maxlength="${Math.min(200, +c.max || 80)}" aria-label="Your answer"></textarea><button class="big-cta">Send it</button></form>`;
     else if (t === "three") b = `<h2>Two truths and a lie</h2><form class="typeans" id="threeform">${["Something true", "Something else true", "The lie"].map((l, i) => `<label class="note" for="f${i}">${l}</label><input class="fld three ${i === 2 ? "lie" : ""}" id="f${i}" maxlength="80" autocomplete="off" enterkeyhint="${i === 2 ? "send" : "next"}">`).join("")}<p class="note lit-red" id="threeerr" role="status"></p><button class="big-cta">Send them</button></form>`;
     else if (t === "draw") b = `<h2>${esc(c.h)}</h2><p class="note">${esc(c.p || "")}</p><canvas class="ink" id="ink" width="1024" height="1024" role="img" aria-label="Drawing area. Draw with a finger or the mouse."></canvas><div class="inkbar"><button class="ghost-cta" data-ink="undo">Undo</button><button class="ghost-cta" data-ink="clear">Clear</button></div><button class="big-cta" data-ink="send">Done drawing</button>`;
     else if (t === "choose") b = `<h2>${esc(c.h)}</h2>${c.p ? `<p class="note">${esc(c.p)}</p>` : ""}<div class="vlist">${list(c.opts).map(([i, x]) => `<button class="vbtn" data-opt="${esc(i)}">${esc(x)}</button>`).join("")}</div>`;
     else if (t === "pick") b = `<div class="panel"><h2>Which one is you?</h2><p class="note">Tap your own name.</p>${opts(list(c.opts))}</div>`;
     else if (t === "vote") { const who = list(c.opts).find(o => o[0] === sel); b = who ? `<div class="panel"><h2>Vote ${esc(who[1])} out?</h2><button class="big-cta" data-ok>Cast my vote</button>${back}</div>` : `<div class="panel"><h2>Who should leave ${c.team ? "your team" : "the line"}?</h2>${c.p ? `<p class="note">${esc(c.p)}</p>` : ""}${opts(list(c.opts), "out")}</div>`; }
-    else if (c.over) b = `<div class="panel"><h2>${c.place === 1 ? (c.tied ? "You tied for first" : "You won") : `You came ${c.tied ? "joint " : ""}${nth(c.place)}`}</h2><p class="note">Out of ${+c.of} players, with ${+c.pts} point${+c.pts === 1 ? "" : "s"}.</p></div>`;
+    else if (c.over) b = `<div class="panel"><h2>${c.place === 1 ? (c.tied ? "You tied for first" : "You won") : `You came ${c.tied ? "joint " : ""}${nth(c.place)}`}</h2><p class="note">Out of ${+c.of} players, with ${c.cash ? cash(+c.pts) : `${+c.pts} point${+c.pts === 1 ? "" : "s"}`}.</p></div>`;
     else b = `<div class="panel">${Number.isInteger(c.diver) ? `<div class="airpic big">${diverSVG(c.diver, c.mood === "out" ? "out" : "calm")}</div>` : ""}<h2>${esc(c.h)}</h2>${c.mine ? `<p class="mine">${esc(c.mine)}</p>` : ""}<p class="note">${esc(c.p)}</p></div>`;
     app.dataset.g = GAMES[c?.g] ? c.g : ""; // the phone takes the colour of the game being played
     app.innerHTML = `<div class="booth"><div class="bhead"><b>${esc(c?.name || "Game Night")}${GAMES[c?.g] ? `<small>${GAMES[c.g].name}</small>` : ""}</b><span class="num" id="ptime">${until && !c.done ? mmss(until - now()) : ""}</span></div><p class="note" id="pconn" role="status">${conn()}</p>${b}${under()}${c?.guide ? `<div class="guidebtns">${GAMES[c.g] ? `<button class="ghost-cta" data-guide="${c.g}">How to play ${GAMES[c.g].name}</button>` : ""}<button class="ghost-cta" data-guide="">${GAMES[c.g] ? "See all the games" : "See how the games work"}</button></div>` : ""}</div>`;
     if (t === "draw" && !sent && !c.done) inkStart();
     for (const [i, v] of Object.entries(typing)) if ($("#" + i)) $("#" + i).value = v; // a dropped connection redraws the page; keep what was typed
     if (["num", "text"].includes(t) && !sent && !c.done) $("#ansin")?.focus();
+    if (t === "buzz") $("[data-buzz]:not(:disabled)")?.focus({preventScroll: true});
     if (t === "text" && c.ink && !c.done && !sent) $("#seen")?.setAttribute("d", PartyRules.path(c.ink));
     if (t !== "join") { const h = app.querySelector("h2"); if (h) { h.tabIndex = -1; } }
   }
   const conn = () => !live ? "Reconnecting. Keep this page open." : c && now() - at > 22000 ? "Can't reach the host right now. Still trying." : "";
   async function wake() { try { if (!wl) { wl = await navigator.wakeLock?.request("screen"); wl?.addEventListener("release", () => wl = null); } } catch {} }
   app.addEventListener("input", e => { if (e.target.classList.contains("three")) $("#threeerr").textContent = ""; if (["ansin", "f0", "f1", "f2"].includes(e.target.id)) typing[e.target.id] = e.target.value; });
-  app.addEventListener("submit", e => { if (e.target.id === "threeform") { e.preventDefault(); const f = [0, 1, 2].map(i => $("#f" + i)), empty = f.find(x => !x.value.trim()); if (empty) { $("#threeerr").textContent = "Fill in all three."; return empty.focus(); } return act({three: f.map(x => x.value.trim())}); } if (e.target.id === "ansform") { e.preventDefault(); const v = $("#ansin").value.trim().slice(0, 200); if (v) act({text: v}); return; } if (e.target.id !== "joinform") return; e.preventDefault(); typed = cleanName($("#jname").value); err = nameKey(typed) ? "" : "Type your name."; if (err) return draw(); e.target.querySelector("button").textContent = "Joining"; send({a: "join", name: typed}); });
+  app.addEventListener("submit", e => { if (e.target.id === "threeform") { e.preventDefault(); const f = [0, 1, 2].map(i => $("#f" + i)), empty = f.find(x => !x.value.trim()); if (empty) { $("#threeerr").textContent = "Fill in all three."; return empty.focus(); } return act({three: f.map(x => x.value.trim())}); } if (e.target.id === "ansform") { e.preventDefault(); const v = $("#ansin").value.trim().slice(0, 200); if (v && c.t === "num" && BallparkRules.parse(v) == null) return toast("Type a number."); if (v) act({text: v}); return; } if (e.target.id !== "joinform") return; e.preventDefault(); typed = cleanName($("#jname").value); err = nameKey(typed) ? "" : "Type your name."; if (err) return draw(); e.target.querySelector("button").textContent = "Joining"; send({a: "join", name: typed}); });
+  const buzz = e => { if (!e.target.closest("[data-buzz]:not(:disabled)") || sent) return false; navigator.vibrate?.(60); act(bestRtt < 1e9 ? {b: now() + offset} : {}); return true; };
+  app.addEventListener("pointerdown", buzz); // on the way down: a click only counts when the finger lifts
   app.addEventListener("click", e => {
+    if (buzz(e)) return;
     if (!j) return; wake(); const b = e.target.closest("button"), d = b?.dataset; if (!b || !c) return;
     if ("guideoff" in d) return openGuide(null);
     if ("guide" in d) return GAMES[d.guide] || !d.guide ? openGuide(d.guide) : null;
@@ -5323,7 +5350,7 @@ const HOW = (() => {
     ],
     hive: [
       {h: "Think like the crowd", p: "The answers are the most popular ones, not the cleverest ones. The more popular, the more points.", say: "Don't be clever. Say what most people would say.", v: row(stack(box("1 Towel · 34", "on"), box("2 Sunscreen · 25"), box("3 Umbrella · 12")))},
-      {h: "Start with a face-off", p: "One player from each team. The best answer wins the choice of who plays the board.", say: "Send one player up from each team. First to call out answers first, and whoever has the higher answer decides which team plays.", v: row(box("Team Blue", "on"), `<span class="hv-or">vs</span>`, box("Team Coral", "on"))},
+      {h: "Start with a face-off", p: own ? "The host reads a question out loud. Buzz in on your phone. The best answer wins the choice of who plays the board." : "One player from each team. The best answer wins the choice of who plays the board.", say: own ? "Listen carefully, because the question isn't on the TV yet. Everyone has a buzzer. First to hit it answers for their team, then the other team gets a go. Whoever has the higher answer decides which team plays." : "Send one player up from each team. First to call out answers first, and whoever has the higher answer decides which team plays.", v: row(box("Team Blue", "on"), `<span class="hv-or">vs</span>`, box("Team Coral", "on"))},
       {h: "Three strikes and they can steal", p: "Name answers one at a time. After three misses, the other team gets one guess to take all the points.", say: "Your team takes turns, no helping. Three misses and the other side can huddle and steal everything with one good answer.", v: row(box("Miss", "bad"), box("Miss", "bad"), box("Miss", "bad"), to, box("Steal", "gold"))}
     ],
     sub: [
@@ -5346,6 +5373,12 @@ const HOW = (() => {
       {h: "Everyone gets a secret word", p: "It's on your phone. One of you is the impostor and only gets the category.", say: "Look at your phone and don't show anyone. Almost all of you have the same word. One of you has no idea what it is.", v: row(tel("The word is", "Pizza"), tel("The word is", "Pizza"), tel("You're the", "impostor"))},
       {h: "Give a one-word clue", p: "Take turns. Prove you know the word without giving it away.", say: "Too obvious and the impostor works it out. Too vague and everyone thinks it's you. You can't repeat a clue or say the word.", v: row(box("Cheesy", "on"), box("Round", "on"), box("Tasty?", "gold"))},
       {h: "Find the impostor", p: "Argue, then vote. 2 points for finding them. The impostor gets 1 for each person they fool.", say: "Ask people to explain their clue. If you're the impostor, act normal and blame somebody else.", v: row(box("Found them \u00b7 +2", "on"), box("Fooled 3 \u00b7 +3", "gold"))}
+    ],
+    bb: [
+      {h: "Pick a category and an amount", p: "Bigger money means a harder clue. Whoever got the last one right picks next.", say: "There are six categories. If it's your turn, pick a category and how much on your phone. The more it's worth, the harder it is.", v: row(stack(box("Sea life", "on"), box("$200"), box("$400")), stack(box("Movies", "on"), box("$200", "gold"), box("$400")), stack(box("Myths", "on"), box("$200"), box("$400")))},
+      {h: "First to buzz answers", p: "The button wakes up when the host has finished reading. Tap it, then say your answer out loud.", say: "Let me read the whole clue first. When your button lights up, hit it. If you're first, tell me your answer.", v: row(tel("It walks sideways", "BUZZ"), to, box("Crab", "on"))},
+      {h: "Wrong answers cost you", p: "Right wins the money, wrong loses it, and then the others can buzz. One clue hides a wild card, where you bet on yourself.", say: "Don't buzz unless you know it, because a wrong answer takes the money away. If you find the wild card, you decide what it's worth.", v: row(box("Right · +$400", "on"), box("Wrong · -$400", "bad"), box("Wild card", "gold"))},
+      {h: "Bet on the last question", p: "You see the category, choose your bet, then type your answer. You need money to play it.", say: "Everyone with money bets in secret, then types an answer. You can bet all of it, so anyone can still win.", v: row(tel("Your bet", "$1,000"), to, box("$2,000", "gold"))}
     ],
     bp: [
       {h: "Every answer is a number", p: "Nobody expects you to know it. Type your best guess on your phone.", say: "You won't know most of these, and that's the point. Just get as close as you can.", v: row(tel("Keys on a piano?", "90"))},
@@ -5634,6 +5667,7 @@ window.SUB = (() => {
     render, clock: () => null, timedOut: () => false, resume: () => live(), get S() { return S; }
   };
 })();
+const cash = n => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US");
 /* ================= shared parts of the phone round games (Ballpark, Word Bluff): players, saving, timers, the host and TV frames ================= */
 function roundGame({slot, title, data, fresh, phases, onTick, oneRound, turn}) {
   const app = $("#app-" + slot), LS = slot + "-state-v1"; let view = "", bc = null, lastPhase = null, bank = [], used = new Set();
@@ -5647,7 +5681,7 @@ function roundGame({slot, title, data, fresh, phases, onTick, oneRound, turn}) {
   if (bc) bc.onmessage = e => { const d = sane(e.data); if (view !== "host" && d && d.rev >= G.S.rev) { G.S = d; G.render(); } };
   addEventListener("storage", e => { if (e.key === LS && view !== "host") { const d = sane(lsGet(LS)); if (d) { G.S = d; G.render(); } } });
   const keyOf = x => hash(normKey(JSON.stringify(x))); // remembered by what it says, so adding questions later never shuffles the memory
-  G.draw = () => { recall(); let av = bank.filter(x => !used.has(keyOf(x))); if (!av.length) { used = new Set([...used].slice(-Math.floor(bank.length / 2))); av = bank.filter(x => !used.has(keyOf(x))); /* the latest half stays out, so nothing repeats within a game */ toast("You've played every one of these, so they're starting again.", 6000); } const x = av[Math.floor(Math.random() * av.length)]; used.add(keyOf(x)); lsSet(slot + "-used", [...used]); return x; };
+  G.draw = (ok = () => true) => { recall(); const all = bank.filter(ok); let av = all.filter(x => !used.has(keyOf(x))); if (!av.length) { const mine = new Set(all.map(keyOf)); [...used].filter(k => mine.has(k)).slice(0, -Math.floor(all.length / 2) || undefined).forEach(k => used.delete(k)); av = all.filter(x => !used.has(keyOf(x))); /* the latest half stays out, so nothing repeats within a game */ toast("You've played every one of these, so they're starting again.", 6000); } const x = av[Math.floor(Math.random() * av.length)]; used.add(keyOf(x)); lsSet(slot + "-used", [...used]); return x; };
   G.timer = sec => { G.S.endsAt = now() + sec * 1000; G.S.k = uid(); };
   G.newGame = () => { G.S.players.forEach(p => { p.score = 0; p.w = {}; }); G.S.round = 1; G.S.gid = uid(); };
   G.credit = (id, what) => { const p = G.P(id); if (p) (p.w ||= {})[what] = (p.w[what] || 0) + 1; }; // for the awards at the end of the night
@@ -5702,7 +5736,7 @@ const BallparkRules = {
     for (const id of ids) { const place = places.indexOf(dist(id)), spot = dist(id) === 0 || (Math.abs(answer) >= 10000 && dist(id) <= Math.abs(answer) * .005); out[id] = Math.max(0, 3 - place) + (spot ? 2 : 0); }
     return out;
   },
-  parse(v) { const n = Number(String(v ?? "").replace(/[\s,]/g, "")); return String(v ?? "").trim() && Number.isFinite(n) && Math.abs(n) < 1e12 ? n : null; }
+  parse(v) { const n = Number(String(v ?? "").replace(/[\s,$]/g, "")); return String(v ?? "").trim() && Number.isFinite(n) && Math.abs(n) < 1e12 ? n : null; }
 };
 window.BP = (() => {
   const R = BallparkRules, fmtN = n => G.S.q?.u === "year" ? String(Math.round(n)) : Number(n).toLocaleString(undefined, {maximumFractionDigits: 3}); // years read 1492, not 1,492
@@ -5796,6 +5830,108 @@ window.WB = (() => {
     input(id, m) { const S = G.S; if (G.view !== "host" || m.k !== S.k || !G.P(id)) return;
       if (S.phase === "write" && S.fakes[id] == null) { const t = String(m.text ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 80); if (!t) return; S.fakes[id] = t; if (S.players.every(p => S.fakes[p.id] != null)) return advance(); return G.commit(); }
       if (S.phase === "vote" && S.votes[id] == null && !S.knew.includes(id)) { const i = Number(m.pick); if (!Number.isInteger(i) || !S.opts[i] || S.opts[i].by?.includes(id)) return; S.votes[id] = i; if (voters().every(p => S.votes[p.id] != null)) return advance(); G.commit(); } }
+  };
+})();
+/* ================= Big Board: six categories, five amounts, buzz in on your phone, and one last question to bet on ================= */
+const BoardRules = {
+  value: (row, round) => (row + 1) * 200 * round,
+  most: (score, round) => Math.max(score, 1000 * round), // the biggest wild card bet: all you have, or the top amount on the board
+  bet(v, lo, hi) { const n = BallparkRules.parse(v); return n == null ? null : Math.max(lo, Math.min(hi, Math.floor(n))); },
+  finalists: players => players.filter(p => p.score > 0).sort((a, b) => a.score - b.score).map(p => p.id), // lowest first, so the leader is shown last
+  wild(n, rnd) { const cols = [0, 1, 2, 3, 4, 5], out = []; while (out.length < n) out.push([cols.splice(Math.floor(rnd() * cols.length), 1)[0], 1 + Math.floor(rnd() * 4)]); return out; } // never under the cheapest clue
+};
+window.BB = (() => {
+  const R = BoardRules, BUZZ = 10, ANSWER = 10, BET = 30, LAST = 60, WAKE = 400 /* ms, the same as .bbgo */, OTHER = 9; // OTHER is "Pick a different category"
+  let clicked = 0;
+  const G = roundGame({slot: "bb", title: "Big Board", data: "board.json", oneRound: true,
+    fresh: k => ({rounds: k?.rounds === 2 ? 2 : 1, cats: [], done: [], wild: [], pick: null, sel: null, open: null, opensAt: 0, who: null, out: [], bet: 0, right: false, last: null, bets: {}, ans: {}, order: [], show: 0, marks: {}, back: null, fx: null}),
+    turn: S => S.phase === "bets" ? {m: S.bets, ids: S.order} : S.phase === "last" && {m: S.ans, ids: S.order},
+    onTick() { const S = G.S; if (!S.endsAt || now() < S.endsAt + 1200) return; if (S.phase === "buzz") nobody(); else if (S.phase === "wager") setBet(worth()); else if (S.phase === "bets") askLast(); else if (S.phase === "last") showLast(); },
+    phases: {host, tv, act(a, b) { const d = b.dataset; if (a !== "toLast") { if (now() - clicked < 450) return; clicked = now(); } /* the buttons share one spot, so a double click would skip a step */ ({start, open: () => open(+d.c, +d.r), buzzers, right: () => judge(true), wrong: () => judge(false), nobody, next, back, askLast, showLast, mark: () => mark(d.ok === "1"), nextLast, skipBet: () => setBet(worth()),
+      toLast: () => { if (loaded() && G.arm(b, "Tap again to finish the board")) endBoard(); }}[a] || (() => {}))(); }}});
+  const clue = (S = G.S) => S.open && S.cats[S.open.c].q[S.open.r], worth = (S = G.S) => S.bet || R.value(S.open.r, S.round), gone = (c, r) => G.S.done.includes(`${c}-${r}`), isWild = (c, r) => G.S.wild.some(w => w[0] === c && w[1] === r);
+  const fx = k => { G.S.fx = {k, at: now()}; }, race = buzzRace((id, k) => { const S = G.S; if (S.phase !== "buzz" || S.k !== k || !G.P(id)) return; S.who = id; S.phase = "answer"; fx("buzz"); G.timer(ANSWER); G.commit(); });
+  const remember = () => { const {back, ...S} = G.S; G.S.back = structuredClone(S); }; // one step back, for a wrong click on Right or Wrong
+  function back() { const S = G.S; if (!S.back) return; const old = S.back, was = new Map(old.players.map(p => [p.id, p])); G.S = {...old, back: null, rev: S.rev, players: S.players.map(p => was.get(p.id) || p)}; if (G.S.endsAt) G.timer(ANSWER); G.commit(); }
+  function deal() { const S = G.S; S.cats = Array.from({length: 6}, () => G.draw(x => x.q.length === 5)); S.done = []; S.wild = R.wild(S.round, Math.random); clear(); S.phase = "board"; }
+  function clear() { Object.assign(G.S, {open: null, sel: null, who: null, out: [], bet: 0, right: false, endsAt: 0, k: uid()}); }
+  function start() { const S = G.S; if (S.players.length < 2) return toast("Big Board needs at least two players."); if (!loaded()) return; G.newGame(); S.back = null; S.pick = S.players[Math.floor(Math.random() * S.players.length)].id; deal(); G.commit(); }
+  function open(c, r) { const S = G.S; if (S.phase !== "board" || !S.cats[c]?.q[r] || gone(c, r)) return; clear(); S.back = null; S.open = {c, r}; if (isWild(c, r) && G.P(S.pick)) { S.phase = "wager"; S.who = S.pick; fx("wild"); G.timer(BET); } else S.phase = "read"; G.commit(); }
+  function buzzers() { const S = G.S; if (!["read", "answer"].includes(S.phase)) return; S.phase = "buzz"; S.who = null; G.timer(BUZZ); S.opensAt = now() + WAKE; S.endsAt += WAKE; G.commit(); } // the phones open together, a moment after they hear about it
+  function setBet(n) { const S = G.S; if (S.phase !== "wager") return; S.bet = R.bet(n, 5, R.most(G.P(S.who)?.score || 0, S.round)); S.phase = "answer"; G.timer(ANSWER * 2); G.commit(); }
+  function judge(ok) {
+    const S = G.S, p = G.P(S.who); if (S.phase !== "answer" || !p) return; remember(); p.score += ok ? worth() : -worth(); fx(ok ? "right" : "wrong");
+    if (ok) { S.right = true; S.pick = p.id; return reveal(); } S.out.push(p.id); if (S.bet || S.players.every(x => S.out.includes(x.id))) return reveal(); buzzers();
+  }
+  function nobody() { const S = G.S; if (S.phase !== "buzz") return; S.who = null; fx("time"); reveal(); }
+  function reveal() { G.S.phase = "reveal"; G.S.endsAt = 0; G.S.k = uid(); G.commit(); }
+  const loaded = () => G.ready() || (toast("Clues are still loading. Try again in a second."), false);
+  function next() { const S = G.S; if (S.phase !== "reveal" || (S.done.length >= 29 && !loaded())) return; S.done.push(`${S.open.c}-${S.open.r}`); S.back = null; clear(); if (S.done.length >= 30) return endBoard(); S.phase = "board"; G.commit(); }
+  function endBoard() {
+    const S = G.S; clear(); S.back = null; if (S.round < S.rounds) { S.round++; S.pick = [...S.players].sort((a, b) => a.score - b.score)[0].id; deal(); return G.commit(); }
+    S.order = R.finalists(S.players); if (!S.order.length) { S.last = null; S.phase = "over"; return G.commit(); }
+    S.last = G.draw(x => x.q.length === 1); Object.assign(S, {bets: {}, ans: {}, marks: {}, show: 0, phase: "bets"}); fx("wild"); G.timer(LAST); G.commit();
+  }
+  function askLast() { const S = G.S; if (S.phase !== "bets") return; for (const id of S.order) S.bets[id] ??= 0; S.phase = "last"; G.timer(LAST); G.commit(); }
+  function showLast() { const S = G.S; if (S.phase !== "last") return; S.phase = "show"; S.endsAt = 0; S.k = uid(); G.commit(); }
+  function mark(ok) { const S = G.S, id = S.order[S.show], p = G.P(id); if (S.phase !== "show" || S.marks[id] != null || !p) return; remember(); S.marks[id] = ok; p.score += (ok ? 1 : -1) * S.bets[id]; fx(ok ? "right" : "wrong"); S.k = uid(); G.commit(); }
+  function nextLast() { const S = G.S; if (S.phase !== "show" || S.marks[S.order[S.show]] == null) return; S.back = null; if (++S.show >= S.order.length) S.phase = "over"; S.k = uid(); G.commit(); }
+
+  const ranked = () => [...G.S.players].sort((a, b) => b.score - a.score), catName = () => esc(G.S.cats[G.S.open.c].title);
+  const table = () => `<h3>Money</h3><table class="ptable"><thead><tr><th>Player</th><th class="n">Total</th></tr></thead><tbody>${ranked().map(p => `<tr class="${p.id === G.S.who ? "cur" : ""}"><td>${esc(p.name)}</td><td class="n">${cash(p.score)}</td></tr>`).join("")}</tbody></table>${G.S.back ? `<button class="ghost-cta" data-rg="back">Undo the last right or wrong</button>` : ""}`;
+  const card = (q, a) => `<div class="qcard"><p class="q">${esc(q)}</p><p class="a"><span>Answer</span><b>${esc(a)}</b></p></div>`, yesNo = (a, extra = ["", ""]) => `<div class="pad"><button class="key ok" data-rg="${a[0]}" ${extra[0]}>Right</button><button class="key no" data-rg="${a[1]}" ${extra[1]}>Wrong</button></div>`;
+  function host() {
+    const S = G.S, who = `<b>${esc(G.nm(S.who))}</b>`;
+    if (S.phase === "lobby") { const n = S.players.length; return G.frame(n > 1 ? "When everyone's in, click <b>Start Big Board</b>." : "Players go to the player link on their phones and type the code on the TV. You need at least two.", `<h3>Big Board</h3><p class="note">Pick a clue, read it out, and the first to buzz gets to answer. Right wins the money, wrong loses it. Everyone who has money bets on one last question.</p><div class="setg"><label>Length<select class="fld" data-rgset="rounds"><option value="1" ${S.rounds === 1 ? "selected" : ""}>One board, about 25 minutes</option><option value="2" ${S.rounds === 2 ? "selected" : ""}>Two boards, the second worth double</option></select></label></div><button class="big-cta" data-rg="start" ${n > 1 ? "" : "disabled"}>${n > 1 ? "Start Big Board" : "Waiting for players"}</button>`, `<h3>Players <small>${n} joined</small></h3>${G.players()}`); }
+    if (S.phase === "board") return G.frame(`<b>${esc(G.nm(S.pick))}</b> picks a clue on their phone, or says it out loud and you click it.`, `<div class="bbhost">${S.cats.map((c, i) => `<b class="${S.sel === i ? "sel" : ""}">${esc(c.title)}</b>`).join("")}${[0, 1, 2, 3, 4].map(r => S.cats.map((c, i) => `<button data-rg="open" data-c="${i}" data-r="${r}" ${gone(i, r) ? "disabled" : ""} aria-label="${esc(c.title)} for ${cash(R.value(r, S.round))}">${gone(i, r) ? "" : cash(R.value(r, S.round))}</button>`).join("")).join("")}</div><button class="ghost-cta" data-rg="toLast">${S.round < S.rounds ? "Skip to the second board" : "Skip to the last question"}</button>`, table());
+    if (S.phase === "wager") return G.frame(`Wild card! ${who} bets on their phone before seeing the clue.`, `<h3>${catName()}</h3><p class="note">${who} can bet from $5 to ${cash(R.most(G.P(S.who)?.score || 0, S.round))}. Only they get to answer this one.</p><button class="big-cta" data-rg="skipBet">Bet ${cash(worth())} for them</button>`, table());
+    if (S.open) { const [q, a] = clue(), top = `<h3>${catName()} <small>${cash(worth())}</small></h3>${card(q, a)}`;
+      if (S.phase === "read") return G.frame("Read the clue out loud, then open the buzzers.", `${top}<button class="big-cta" data-rg="buzzers">Open the buzzers</button>`, table());
+      if (S.phase === "buzz") return G.frame(`The buzzers are open.${S.out.length ? ` ${S.out.map(G.nm).map(esc).join(", ")} already had a go.` : ""}`, `${top}<button class="big-cta" data-rg="nobody">Nobody knows it, show the answer</button>`, table());
+      if (S.phase === "answer") return G.frame(`${S.bet ? `Read the clue to ${who}.` : `${who} buzzed first.`} Did they get it?`, `${top}${yesNo(["right", "wrong"])}`, table());
+      if (S.phase === "reveal") return G.frame(S.right ? `${who} wins ${cash(worth())} and picks next.` : "Read out the answer, then go on.", `${top}<button class="big-cta" data-rg="next">${S.done.length < 29 ? "Back to the board" : S.round < S.rounds ? "Second board" : "Last question"}</button>`, table()); }
+    if (S.phase === "bets") return G.frame("Read out the category. Everyone with money bets on their phone before they see the question.", `<h3>Last question: ${esc(S.last.title)}</h3>${G.dots(Object.keys(S.bets))}<button class="big-cta" data-rg="askLast">Show the question now</button><p class="note">Anyone who hasn't bet will bet nothing.</p>`, table());
+    if (S.phase === "last") return G.frame("Read the question out loud. Everyone types their answer.", `${card(...S.last.q[0])}${G.dots(Object.keys(S.ans))}<button class="big-cta" data-rg="showLast">Time's up</button>`, table());
+    if (S.phase === "show") { const id = S.order[S.show], m = S.marks[id]; return G.frame(m == null ? `Read out <b>${esc(G.nm(id))}</b>'s answer. Is it right?` : `${esc(G.nm(id))} bet ${cash(S.bets[id])}.`, `<h3>${esc(G.nm(id))} said</h3><p class="bbsaid">${esc(S.ans[id] || "Nothing")}</p>${card(...S.last.q[0])}${m == null ? yesNo(["mark", "mark"], [`data-ok="1"`, `data-ok="0"`]) : `<button class="big-cta" data-rg="nextLast">${S.show + 1 < S.order.length ? "Next player" : "See the final scores"}</button>`}`, table()); }
+    const top = ranked()[0]; return G.frame(`<b>${esc(top?.name || "")}</b> wins. Play again, or pick another game.`, `<h3>${esc(top?.name || "")} wins</h3><button class="big-cta" data-rg="start">Play again</button>`, table());
+  }
+  let heard = 0;
+  function sound() { const f = G.S.fx; if (!f || f.at === heard) return; heard = f.at; if (AU.on && now() - f.at < 3000) ({buzz: () => { SFX.thump(); SFX.ding(); }, wild: SFX.sting, right: () => SFX.correct(6), wrong: SFX.strike, time: SFX.whoosh})[f.k]?.(); }
+  function tv() {
+    const S = G.S, who = esc(G.nm(S.who)), head = (t, r = "") => `<div class="subtop"><div class="kicker">${t}</div>${G.clockTV()}<div class="kicker">${r}</div></div>`; sound();
+    const strip = `<ul class="bbmoney ${crowd(S.players.length)}">${ranked().map(p => `<li class="${p.id === (S.phase === "board" ? S.pick : S.phase === "show" ? S.order[S.show] : S.who) ? "on" : ""}"><span>${esc(p.name)}</span><b>${cash(p.score)}</b></li>`).join("")}</ul>`;
+    if (S.phase === "lobby") return G.tvFrame(`<div class="hero"><div class="kicker">Be first to buzz</div><div class="huge">Big <span class="lit-cyan">Board</span></div><div class="sub">${S.players.length ? `<b>${S.players.length}</b> joined: ${S.players.map(p => esc(p.name)).join(", ")}` : "Join on your phone"}</div></div>`);
+    if (S.phase === "board") return G.tvFrame(`<div class="bbgrid">${S.cats.map((c, i) => `<b class="${S.sel === i ? "sel" : ""}">${esc(c.title)}</b>`).join("")}${[0, 1, 2, 3, 4].map(r => S.cats.map((c, i) => `<i class="${gone(i, r) ? "gone" : ""}">${gone(i, r) ? "" : cash(R.value(r, S.round))}</i>`).join("")).join("")}</div>${strip}`, head(`${esc(G.nm(S.pick))} picks`, S.rounds > 1 ? `Board ${S.round} of ${S.rounds}` : ""));
+    if (S.phase === "wager") return G.tvFrame(`<div class="bbclue"><small>${catName()}</small><p class="big">Wild card</p><em>${who} is choosing how much to bet</em></div>${strip}`, head("Only one player answers"));
+    if (S.open) { const [q, a] = clue(), say = S.phase === "read" ? "Listen first" : S.phase === "buzz" ? `<span class="bbgo">Buzz now</span>` : S.phase === "answer" ? `${who}, what's your answer?` : S.right ? `${who} wins ${cash(worth())}` : "Nobody got it";
+      return G.tvFrame(`<div class="bbclue"><small>${catName()} for ${cash(worth())}</small><p>${esc(q)}</p>${S.phase === "reveal" ? `<b>${esc(a)}</b>` : ""}</div><div class="bbsay ${S.phase}">${say}</div>${strip}`, head(S.bet ? "Wild card" : "")); }
+    if (S.phase === "bets") return G.tvFrame(`<div class="bbclue"><small>Last question</small><p class="big">${esc(S.last.title)}</p><em>Bet on your phone before you see it</em></div>${strip}`, head("Last question", G.dots(Object.keys(S.bets))));
+    if (S.phase === "last") return G.tvFrame(`<div class="bbclue"><small>${esc(S.last.title)}</small><p>${esc(S.last.q[0][0])}</p></div><div class="bbsay">Type your answer on your phone</div>${strip}`, head("Last question", G.dots(Object.keys(S.ans))));
+    if (S.phase === "show") { const id = S.order[S.show], m = S.marks[id]; return G.tvFrame(`<div class="bbclue"><small>${esc(G.nm(id))} said</small><p class="big">${esc(S.ans[id] || "Nothing")}</p>${m == null ? "" : `<em>${m ? "Right, and wins" : "Wrong, and loses"} ${cash(S.bets[id])}</em>`}</div>${strip}`, head("Last question")); }
+    const top = ranked(); return G.tvFrame(`<div class="hero"><div class="kicker">Big Board champion</div><div class="huge lit-gold">${esc(top[0]?.name || "")}</div>${S.last ? `<div class="sub">The last answer was <b>${esc(S.last.q[0][1])}</b></div>` : ""}</div>${strip}`);
+  }
+  return {...G.api, get S() { return G.S; }, extra: id => { const x = G.api.extra(id); return x.pts == null ? x : {...x, cash: 1}; },
+    card(id) { const S = G.S, w = (h, p) => ({t: "wait", h, p}), me = S.who === id, buzz = (on, p) => ({t: "buzz", k: S.k, h: clue()[0], p, on, at: S.opensAt, left: on ? G.left() : 0});
+      if (S.phase === "lobby") return w("You're in", "Big Board starts soon.");
+      if (S.phase === "board") { if (S.pick !== id) return w(`${G.nm(S.pick)} is picking`, "Get your thumb ready.");
+        if (S.sel == null) return {t: "choose", k: S.k, h: "Pick a category", opts: S.cats.flatMap((c, i) => [0, 1, 2, 3, 4].every(r => gone(i, r)) ? [] : [[String(i), c.title]])};
+        return {t: "choose", k: S.k, h: S.cats[S.sel].title, p: "For how much?", opts: [...[0, 1, 2, 3, 4].filter(r => !gone(S.sel, r)).map(r => [String(r), cash(R.value(r, S.round))]), [String(OTHER), "Pick a different category"]]}; }
+      if (S.phase === "wager") return me ? {t: "num", k: S.k, q: `Wild card! Bet $5 to ${cash(R.most(G.P(id).score, S.round))} on ${S.cats[S.open.c].title}`, lab: "Your bet", left: G.left()} : w("Wild card", `${G.nm(S.who)} is betting. Only they answer this one.`);
+      if (S.phase === "read") return buzz(false, "Listen to the clue. The button wakes up when the host has read it.");
+      if (S.phase === "buzz") return S.out.includes(id) ? w("You've had your go", "Someone else can still get it.") : buzz(true, "Tap as soon as you know it.");
+      if (S.phase === "answer") return me ? {...w("You're up", S.bet ? "Say your answer out loud." : "You buzzed first. Say your answer out loud."), buzz: S.k} : w(`${G.nm(S.who)} is answering`, S.bet || S.out.includes(id) ? "Look at the TV." : "If they're wrong, you can buzz again.");
+      if (S.phase === "reveal") return w(clue()[1], S.right ? (me ? `You win ${cash(worth())}. You pick next.` : `${G.nm(S.who)} got it.`) : "Nobody got it.");
+      const i = S.order.indexOf(id); if (["bets", "last", "show"].includes(S.phase) && i < 0) return w("Last question", "You need money to bet, so sit back and watch this one.");
+      if (S.phase === "bets") return {t: "num", k: S.k, q: `Last question: ${S.last.title}. How much of your ${cash(G.P(id).score)} will you bet?`, lab: "Your bet", done: S.bets[id] != null, mine: S.bets[id] == null ? "" : cash(S.bets[id]), left: G.left()};
+      if (S.phase === "last") return {t: "text", k: S.k, h: S.last.q[0][0], p: `You bet ${cash(S.bets[id] || 0)}.`, max: 60, done: S.ans[id] != null, mine: S.ans[id] || "", left: G.left()};
+      if (S.phase === "show") return w(S.marks[id] == null ? "Answers are in" : S.marks[id] ? `You won ${cash(S.bets[id])}` : `You lost ${cash(S.bets[id])}`, "Look at the TV.");
+      return w("Game over", "Look at the TV."); },
+    input(id, m) { const S = G.S; if (G.view !== "host" || m.k !== S.k || !G.P(id)) return;
+      if (S.phase === "board" && S.pick === id && Number.isInteger(m.pick)) { if (S.sel == null) { if (!S.cats[m.pick]) return; S.sel = m.pick; } else if (m.pick === OTHER) S.sel = null; else return open(S.sel, m.pick); S.k = uid(); return G.commit(); }
+      if (S.phase === "buzz" && !S.out.includes(id)) return race(S.k, id, m.b, S.opensAt);
+      if (S.phase === "wager" && S.who === id && R.bet(m.text, 0, 1) != null) return setBet(m.text);
+      if (S.phase === "bets" && S.order.includes(id) && S.bets[id] == null) { const n = R.bet(m.text, 0, G.P(id).score); if (n == null) return; S.bets[id] = n; return S.order.every(i => S.bets[i] != null) ? askLast() : G.commit(); }
+      if (S.phase === "last" && S.order.includes(id) && S.ans[id] == null) { const t = String(m.text ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60); if (!t) return; S.ans[id] = t; return S.order.every(i => S.ans[i] != null) ? showLast() : G.commit(); } }
   };
 })();
 /* setup screen and final screens are the same for all three */
@@ -6045,6 +6181,7 @@ const GAMES = {
   sub: {name: "Low Air", mod: () => window.SUB, how: "One leaking air tank. Name something in the category to get rid of it before it runs out.", who: "2 to 16 players", phones: "One phone, passed around"}
 };
 if (window.BP) GAMES.bp = {name: "Ballpark", mod: () => window.BP, how: "A question with a number for an answer. Closest guess wins.", who: "1 to 24 players", phones: "Everyone guesses on their own phone"};
+if (window.BB) GAMES.bb = {name: "Big Board", mod: () => window.BB, how: "Six categories, bigger money for harder clues. Buzz in first, then bet it all at the end.", who: "2 to 24 players", phones: "Everyone gets a buzzer on their own phone"};
 if (window.HA) GAMES.ha = {name: "Last Laugh", mod: () => window.HA, how: "One silly prompt. Write the funniest answer, then vote for the best.", who: "3 to 24 players", phones: "Everyone writes and votes on their own phone"};
 if (window.SK) GAMES.sk = {name: "Odd Sketch", mod: () => window.SK, how: "Everyone draws the same thing, except one person who got something different. Spot them.", who: "3 to 24 players", phones: "Everyone draws on their own phone"};
 if (window.WW) GAMES.ww = {name: "Who Would", mod: () => window.WW, how: "Pick the friend most likely to do it. Match the room to score.", who: "3 to 24 players", phones: "Everyone votes on their own phone"};
@@ -6052,7 +6189,7 @@ if (window.PC) GAMES.pc = {name: "Broken Pencil", mod: () => window.PC, how: "Dr
 if (window.OL) GAMES.ol = {name: "One Lie", mod: () => window.OL, how: "Two true things about you and one lie. Can the room tell?", who: "3 to 24 players", phones: "Everyone writes on their own phone"};
 if (window.IM) GAMES.im = {name: "Impostor", mod: () => window.IM, how: "Everyone knows the secret word except one of you. Give one-word clues and work out who is faking.", who: "3 to 24 players", phones: "Everyone gets their word on their own phone"};
 if (window.WB) GAMES.wb = {name: "Word Bluff", mod: () => window.WB, how: "Write a fake meaning for a rare real word. Fool your friends, find the real one.", who: "2 to 24 players", phones: "Everyone writes and votes on their own phone"};
-if (window.Phones) { GAMES.ll.phones = "Everyone votes on their own phone"; GAMES.sub.phones = "Everyone answers on their own phone"; }
+if (window.Phones) { GAMES.ll.phones = "Everyone votes on their own phone"; GAMES.sub.phones = "Everyone answers on their own phone"; GAMES.hive.phones = "Everyone gets a buzzer on their own phone"; }
 // A small emblem for each game, drawn in its own colour.
 const ART = {
   ll: `<svg viewBox="0 0 160 64"><path d="M64 14H42a18 18 0 0 0 0 36h22M96 14h22a18 18 0 0 1 0 36H96M58 32h44" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round"/></svg>`,
@@ -6060,6 +6197,7 @@ const ART = {
   hive: `<svg viewBox="0 0 160 64">${[[56, 20], [80, 20], [104, 20], [68, 41], [92, 41]].map(([x, y], i) => `<path d="M${x} ${y - 12}l10.4 6v12L${x} ${y + 12}l-10.4-6v-12z" fill="currentColor" opacity="${[1, .55, .3, .75, .45][i]}"/>`).join("")}</svg>`,
   sub: `<svg viewBox="0 0 160 64">${[[60, 46, 9], [84, 30, 6], [100, 16, 4], [72, 18, 3.5], [110, 40, 3]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="currentColor" stroke-width="3"/>`).join("")}</svg>`,
   bp: `<svg viewBox="0 0 160 64"><path d="M20 40h120" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/><path d="M52 40v-10M104 40v-10M124 40v-10" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/><path d="M84 46V18" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="84" cy="14" r="7" fill="currentColor"/></svg>`,
+  bb: `<svg viewBox="0 0 160 64">${[0, 1, 2].flatMap(y => [0, 1, 2, 3, 4].map(x => `<rect x="${28 + x * 22}" y="${6 + y * 18}" width="18" height="14" rx="2" fill="currentColor" opacity="${x === 3 && y === 1 ? 1 : .35}"/>`)).join("")}</svg>`,
   pc: `<svg viewBox="0 0 160 64"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M22 26h44l6 6-8 6 6 6H22zM22 26l-10 9 10 9"/><path d="M88 20h40v18H88l6-6-8-6zM128 20h10v18h-10"/></g><path d="M30 56q8-8 16 0t16 0 16 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".5"/></svg>`,
   ol: `<svg viewBox="0 0 160 64">${[0, 1, 2].map(i => `<rect x="30" y="${8 + i * 18}" width="100" height="12" rx="2" fill="currentColor" opacity="${i === 1 ? 1 : .35}"/>`).join("")}<path d="M112 26l10 12M122 26l-10 12" stroke="#101010" stroke-width="3.5" stroke-linecap="round"/></svg>`,
   im: `<svg viewBox="0 0 160 64">${[[44, .4], [80, 1], [116, .4]].map(([x, o]) => `<circle cx="${x}" cy="32" r="${o === 1 ? 22 : 14}" fill="currentColor" opacity="${o}"/>`).join("")}<path d="M60 26h40l-3 10q-9 5-15-3h-4q-6 8-15 3z" fill="#141415"/><circle cx="71" cy="31" r="3" fill="#fff"/><circle cx="89" cy="31" r="3" fill="#fff"/></svg>`,

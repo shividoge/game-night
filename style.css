@@ -578,6 +578,7 @@ body:has(.scr) .wm{position:fixed;left:50%;bottom:calc(8px + env(safe-area-inset
 #app-gn,[data-g=links],[data-c=links]{--blue:#126445;--cyan:#0F5A3D;--neon:#5FD6A2}
 #app-hive,[data-g=hive],[data-c=hive]{--blue:#8A5200;--cyan:#744600;--neon:#FFC35C}
 #app-sub,[data-g=sub],[data-c=sub]{--blue:#08637A;--cyan:#075669;--neon:#5FD0E3}
+#app-bb,[data-g=bb],[data-c=bb]{--blue:#1F2C74;--cyan:#1F2C74;--neon:#A3AEDB}
 #app-bp,[data-g=bp],[data-c=bp]{--blue:#B3331D;--cyan:#9E2A17;--neon:#FF9B85}
 #app-wb,[data-g=wb],[data-c=wb]{--blue:#A02A56;--cyan:#8F2149;--neon:#FF8FBB}
 #app-ha,[data-g=ha],[data-c=ha]{--blue:#4D680E;--cyan:#42590A;--neon:#C3E36B}
@@ -586,7 +587,7 @@ body:has(.scr) .wm{position:fixed;left:50%;bottom:calc(8px + env(safe-area-inset
 #app-pc,[data-g=pc],[data-c=pc]{--blue:#6B5700;--cyan:#5C4A00;--neon:#F2DF6B}
 #app-ol,[data-g=ol],[data-c=ol]{--blue:#83308A;--cyan:#732879;--neon:#EDA9F2}
 #app-im,[data-g=im],[data-c=im]{--blue:#7A4522;--cyan:#683A1B;--neon:#D8B08C}
-#app-pc .scr,#app-ol .scr,#app-im .scr,#app-ll .scr,#app-gn .scr,#app-hive .scr,#app-sub .scr,#app-bp .scr,#app-wb .scr,#app-ha .scr,#app-sk .scr,#app-ww .scr{background:color-mix(in srgb,var(--neon) 34%,var(--paper))}
+#app-bb .scr,#app-pc .scr,#app-ol .scr,#app-im .scr,#app-ll .scr,#app-gn .scr,#app-hive .scr,#app-sub .scr,#app-bp .scr,#app-wb .scr,#app-ha .scr,#app-sk .scr,#app-ww .scr{background:color-mix(in srgb,var(--neon) 34%,var(--paper))}
 /* Home: one card per game, each in its own colour */
 .gamelist{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .gamecard{padding:0;overflow:hidden;gap:0;grid-template-rows:auto 1fr}
@@ -790,3 +791,17 @@ textarea.ansin{resize:vertical;font:500 20px/28px var(--body)}
 .guidebtns{display:grid;gap:12px}.guide p{margin:0;line-height:24px}.guide .vbtn{display:grid;grid-template-columns:92px 1fr;gap:14px;align-items:center;padding:12px;background:color-mix(in srgb,var(--neon) 60%,var(--paper))}.gpic{display:grid;place-items:center;height:60px;border-radius:3px;background:#101010;color:var(--neon)}.gpic svg{width:84px;height:auto}.guide .vbtn b,.guide .vbtn small{display:block}.guide .vbtn small{margin-top:2px;font:400 14px/20px var(--body)}
 .guide .how-slide{padding:20px 16px;border:2px solid var(--rule2);border-radius:3px;background:var(--panel)}.guide .how-slide h2{font-size:26px;line-height:28px}.guide .how-slide p{font-size:16px;line-height:24px}
 #app-hub .booth{padding-bottom:76px} /* room for the watermark, which would sit on the last button of a long page */
+
+/* the buzzer, for every game that has one */
+.buzzer{display:block;width:min(74vw,300px);aspect-ratio:1;margin:12px auto;border:0;border-radius:50%;background:var(--blue);color:#fff;font:600 condensed 60px/1 var(--display);box-shadow:0 10px 0 color-mix(in srgb,var(--blue) 55%,#000);touch-action:manipulation;user-select:none;-webkit-user-select:none}.buzzer:active{transform:translateY(8px);box-shadow:0 2px 0 color-mix(in srgb,var(--blue) 55%,#000)}.buzzer:disabled{background:var(--panel2);color:var(--mist);box-shadow:0 10px 0 var(--rule2)}.buzzer~.note{text-align:center}
+/* Big Board: navy cards with gold money */
+.bbgrid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:minmax(0,1.2fr) repeat(5,minmax(0,1fr));gap:calc(var(--u)*.7)}.substage:has(.bbmoney.c3) .bbgrid i{font-size:calc(var(--u)*3.8)}.substage:has(.bbmoney.c3) .bbgrid b{font-size:calc(var(--u)*1.7)}
+.bbgrid b,.bbgrid i{display:grid;place-items:center;text-align:center;border-radius:3px;background:var(--blue);color:#fff;font:600 calc(var(--u)*2.1)/1.1 var(--body);padding:0 calc(var(--u)*.8);text-wrap:balance}
+.bbgrid i{font:600 condensed calc(var(--u)*5)/1 var(--display);color:#F6CF5B}.bbgrid i.gone{background:color-mix(in srgb,var(--blue) 14%,transparent)}.bbgrid b.sel{background:#F6CF5B;color:var(--ice)}
+.bbclue{flex:1;min-height:0;display:grid;place-content:center;justify-items:center;gap:calc(var(--u)*2.4);padding:calc(var(--u)*3) calc(var(--u)*8);border-radius:3px;background:var(--blue);color:#fff;text-align:center}
+.bbclue small{font:600 calc(var(--u)*2.4)/1.2 var(--body);color:#F6CF5B}.bbclue p{margin:0;font:600 calc(var(--u)*5)/1.2 var(--body);text-wrap:balance}.bbclue p.big{font:600 condensed calc(var(--u)*10)/1 var(--display);overflow-wrap:anywhere}.bbclue b{font:600 condensed calc(var(--u)*7)/1 var(--display);color:#F6CF5B}.bbclue em{font:500 calc(var(--u)*2.8)/1.2 var(--body)}
+.bbsay{text-align:center;font:600 calc(var(--u)*3.2)/1.1 var(--body)}.bbgo{display:inline-block;padding:calc(var(--u)*.5) calc(var(--u)*2);border-radius:3px;background:#F6CF5B;color:var(--ice);animation:bbgo .01s .4s both}@keyframes bbgo{from{opacity:0}to{opacity:1}}
+.bbmoney{display:flex;flex-wrap:wrap;justify-content:center;gap:calc(var(--u)*.8);margin:0;padding:0;list-style:none}.bbmoney li{display:flex;gap:calc(var(--u)*1);align-items:baseline;padding:calc(var(--u)*.6) calc(var(--u)*1.4);border-radius:3px;background:var(--panel);border:2px solid var(--rule2);font:500 calc(var(--u)*2.1)/1.1 var(--body)}.bbmoney li.on{background:var(--ice);color:var(--paper)}.bbmoney b{font-variant-numeric:tabular-nums}
+.bbmoney.c2 li{font-size:calc(var(--u)*1.7)}.bbmoney.c3 li{font-size:calc(var(--u)*1.35);padding:calc(var(--u)*.4) calc(var(--u)*.8)}
+.bbhost{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}.bbhost b{display:grid;place-items:center;text-align:center;font:600 13px/16px var(--body);padding:4px 0;overflow-wrap:anywhere}.bbhost b.sel{background:#F6CF5B;border-radius:3px}.bbhost button{min-height:52px;border:0;border-radius:3px;background:var(--blue);color:#F6CF5B;font:600 18px/1 var(--body)}.bbhost button:disabled{background:color-mix(in srgb,var(--blue) 14%,transparent)}
+.bbsaid{margin:0;font:600 30px/36px var(--body);overflow-wrap:anywhere}
