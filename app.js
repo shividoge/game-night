@@ -6202,8 +6202,9 @@ window.Hub = (() => {
   app.addEventListener("change", e => { const t = e.target; if (view !== "host") return;
     if (["x2", "dares"].includes(t.dataset.pick)) { ptr[t.dataset.pick] = t.checked; save(); }
     if (t.id === "darelist") { const list = t.value.split("\n").map(x => x.trim().slice(0, 120)).filter(Boolean).slice(0, 200); lsSet("gn-dares", {...dares(), list}); if (!list.length) t.value = DARES.join("\n"); } });
-  /* sound: any click on the TV unlocks it. The host page never makes any */
-  addEventListener("click", () => { if (view !== "screen" || AU.ctx) return; if (audioInit()) { AU.on = true; AU.ctx.resume?.(); SFX.correct(4); cur ? cur.render() : draw(); } }, true);
+  /* sound: any click or key on the TV unlocks it. The host page never makes any */
+  const unlock = () => { if (view !== "screen" || AU.ctx) return; if (audioInit()) { AU.on = true; AU.ctx.resume?.(); SFX.correct(4); cur ? cur.render() : draw(); } };
+  addEventListener("click", unlock, true); addEventListener("keydown", e => { if (e.key.toLowerCase() !== "m" && navigator.userActivation?.isActive) unlock(); }, true); // M is the games' own sound switch
   /* full screen on the TV: press F, or the button some games show */
   const fullScreen = () => { const p = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.(); p?.catch?.(() => toast("Full screen isn't available here. Use the browser's own full-screen mode.")); };
   addEventListener("keydown", e => { if (view === "screen" && e.key.toLowerCase() === "f" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) fullScreen(); });
