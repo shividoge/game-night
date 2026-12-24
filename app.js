@@ -1,3 +1,15 @@
+/* ================= opening the host link is a new night: this runs before any game reads what was saved ================= */
+window.newNight = () => { sessionStorage["party-new"] = 1; sessionStorage["party-view"] = "host"; history.replaceState(null, "", "#host"); location.reload(); };
+try {
+  const nav = performance.getEntriesByType("navigation")[0]?.type, asked = sessionStorage["party-new"], h = location.hash.slice(1), host = !/\/play\/?$/.test(location.pathname) && (h || sessionStorage["party-view"]) === "host";
+  sessionStorage.removeItem("party-new");
+  if (host && document.prerendering) document.addEventListener("prerenderingchange", newNight); // Chrome can load a page before it's opened, and that mustn't end a night
+  else if (host && (asked || nav === "navigate" && !document.wasDiscarded)) { // a refresh, or a tab Chrome put to sleep, carries on with tonight
+    Object.keys(localStorage).filter(k => /-(state|undo)-v\d+$|^btc-ballot-|^(party-ptr|party-pass|gn-room)$/.test(k)).forEach(k => localStorage.removeItem(k)); // what's been played stays, so questions don't repeat
+    localStorage["party-night"] = Date.now();
+  }
+} catch {}
+addEventListener("storage", e => { if (e.key === "party-night") location.reload(); }); // windows left open from the last night start clean too
 //---------------------------------------------------------------------
 //
 // QR Code Generator for JavaScript
@@ -6219,7 +6231,7 @@ window.Hub = (() => {
   /* the night's leaderboard: it travels with ptr, so the TV gets it the same way it gets the game */
   const night = () => ptr.night || NightRules.blank(0), result = k => GAMES[k].mod().result?.();
   const newNight = () => { ptr.dare = null; ptr.x2 = false; ptr.night = NightRules.next(night(), now(), Object.keys(GAMES).map(k => result(k)?.k).filter(Boolean)); }; // games already finished belong to the last night
-  const checkNight = () => { if (!ptr.night || NightRules.stale(ptr.night, now())) newNight(); };
+  const checkNight = () => { const old = ptr.night; if (!old || NightRules.stale(old, now())) newNight(); if (old && old !== ptr.night) save(); }; // saved, so the TV clears too
   function tally() { const g = game(), r = view === "host" && cur && result(g); if (!r) return; const old = night(), n = NightRules.add(old, g, r, now(), ptr.x2); if (n === old) return;
     const fresh = !old.gs.some(x => x.k === r.k), who = NightRules.losers(r); ptr.night = n; if (fresh) ptr.x2 = false;
     if (fresh ? ptr.dares : ptr.dare?.k === r.k) { if (fresh || String(who) !== String(ptr.dare.names)) ptr.dare = {k: r.k, g, names: who, text: fresh ? newDare() : ptr.dare.text, on: false, done: !who.length}; } // a corrected result can move it to someone else, even after the host has dealt with it
@@ -6286,15 +6298,16 @@ window.Hub = (() => {
     if (v === "home") { if (view === "host") { tally(); home = true; ptr.g = null; ptr.how = null; save(); } return apply(); }
     if (VIEWS.includes(v)) start(v);
   }
+  const enter = v => v === "host" && !view && window.newNight ? window.newNight() : start(v);
   function start(v) {
     if (view && v !== view) { try { sessionStorage.setItem("party-view", v); } catch {} location.reload(); return; }
     view = v; try { sessionStorage.setItem("party-view", v); } catch {} try { location.hash = v; } catch {}
     document.title = {host: "Game Night host", screen: "Game Night TV", booth: "Game Night phone"}[v] || "Game Night";
-    if (v === "host") { ptr.night &&= NightRules.sane(ptr.night); checkNight(); } apply(); connect(); if (v === "host") window.Phones?.start();
+    apply(); connect(); if (v === "host") window.Phones?.start();
   }
   async function connect() {
     const d = await db();
-    if (!d) { ready = true; apply(); return; }
+    if (!d) { if (view === "host") checkNight(); ready = true; apply(); return; }
     const doc = d.doc("games/current"); let first = true;
     doc.onSnapshot(s => {
       const r = s.data(), p = r && {g: GAMES[r.g] ? r.g : null, rev: +r.rev || 0, how: r.how && GAMES[r.how.g] ? {g: r.how.g, i: +r.how.i || 0} : null, ...(r.night ? {night: r.night} : {}), ...picks(r)};
@@ -6332,7 +6345,7 @@ window.Hub = (() => {
   }
   app.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
-    if (VIEWS.includes(b.dataset.v)) return start(b.dataset.v);
+    if (VIEWS.includes(b.dataset.v)) return enter(b.dataset.v);
     if (b.dataset.forget) { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again"; return; } GAMES[b.dataset.forget]?.mod().forget?.(); return draw(); }
     if (b.dataset.night) {
       const a = b.dataset.night, n = night();
@@ -6372,7 +6385,7 @@ window.Hub = (() => {
     Countdown.step(cur.clock(), cur.timedOut(), s => { if (AU.on) SFX.beep(s); }, () => { if (AU.on) SFX.alarm(); });
   }, 100);
   addEventListener("error", e => { try { toast("Problem: " + String(e.message || "unknown").slice(0, 120)); } catch {} });
-  addEventListener("hashchange", () => { const h = location.hash.slice(1); if (VIEWS.includes(h) && h !== view) start(h); });
+  addEventListener("hashchange", () => { const h = location.hash.slice(1); if (VIEWS.includes(h) && h !== view) enter(h); });
   return { nightCard, url, go, start, view: () => view, game, mod: () => cur, pick: () => ptr.g, ready: () => ready, db, Countdown, render: () => { cur ? cur.render() : draw(); },
     boot() { if (window.Phones && ON_PLAY) return joinHash() ? Play.start(joinHash()) : Play.enter(location.hash.slice(1)); if (window.Phones && (joinHash() || /^#play/.test(location.hash))) return location.replace(playURL() + (joinHash() ? location.hash : "")); const h = location.hash.slice(1); let s = ""; try { s = sessionStorage.getItem("party-view") || ""; } catch {} const v = h === "vote" ? "booth" : VIEWS.includes(h) ? h : VIEWS.includes(s) ? s : ""; if (v) start(v); else draw(); } };
 })();
