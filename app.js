@@ -3463,9 +3463,10 @@ function vaultHTML() {
 function ladderHTML(anim) { return `<div class="ladder"><div class="links">${chainSVG(anim)}</div></div>`; }
 function podsHTML(curId, o = {}) {
   const list = o.list || S.players.filter(p => p.name.trim() && (!TM() || !S.side || p.team === S.side));
-  return `<div class="pods">${list.map((p, i) => `<div class="pod ${TM() && p.team ? "tm-" + p.team : ""} ${p.id === curId && !p.out ? "cur" : ""} ${p.out && p.id !== o.hit ? "out" : ""} ${p.id === o.hit ? "hit" : ""}" style="animation-delay:${o.tally ? i * 280 : i * 80}ms">
+  const cards = list.map((p, i) => `<div class="pod ${TM() && p.team ? "tm-" + p.team : ""} ${p.id === curId && !p.out ? "cur" : ""} ${p.out && p.id !== o.hit ? "out" : ""} ${p.id === o.hit ? "hit" : ""}" style="animation-delay:${o.tally ? i * 280 : i * 80}ms">
     ${o.tally ? `<span class="ledwin tal"><b class="led">${(S.tally || S.votes)[p.id] || 0}</b></span>` : ""}
-    <div class="plate"><span style="font-size:calc(var(--u)*${Math.max(1.5, Math.min(2.6, 2.6 * 11 / Math.max(11, p.name.length))).toFixed(2)})">${esc(p.name)}</span></div><div class="base"></div></div>`).join("")}</div>`;
+    <div class="plate"><span style="--len:${p.name.length}">${esc(p.name)}</span></div><div class="base"></div></div>`), per = list.length > 7 ? Math.ceil(list.length / (list.length > 20 ? 3 : 2)) : 7; // big groups stand in rows, so every name can be read
+  return `<div class="pods ${list.length > 7 ? "crowd" : ""}">${cards.map((c, i) => (i % per ? "" : `${i ? "</div>" : ""}<div class="podrow">`) + c).join("")}${cards.length ? "</div>" : ""}</div>`;
 }
 function clockHTML() {
   return `<div class="clockpanel ${S.timer.running ? "" : "paused"}" id="stimer"><span class="ledwin"><b class="led" id="stime">${mmss(timeLeft())}</b></span><div class="segs" id="segs">${"<i></i>".repeat(30)}</div></div>`;
@@ -3525,7 +3526,7 @@ function renderScreen() {
       </div></div>${podsHTML(S.turn)}</div>`; break;
     case "round": {
       const p = pById(S.turn);
-      const nmSize = Math.min(8, 8 * 9 / Math.max(9, (p?.name || "").length)).toFixed(2);
+      const nmSize = (Math.min(8, 8 * 9 / Math.max(9, (p?.name || "").length)) * (line().length > 7 ? .8 : 1)).toFixed(2); // rows of cards leave less height
       body = `<div class="stage">${ladderHTML(fresh)}<div class="main">
         <div class="topline"><div class="rtag"><small>${S.double ? "Double round" : "Round"}</small><b class="${S.double ? "lit-cyan" : "lit-ice"}">${S.double ? "×2" : S.round}</b></div><span class="sp"></span>${vaultHTML()}${clockHTML()}</div>
         <div class="upnow ${turnChanged ? "in" : ""}"><small>${TM() ? `<span class="tname-${S.side}">${esc(teamName(S.side))}</span> · ` : ""}Up now</small><div class="nm lit-ice" style="font-size:calc(var(--u)*${nmSize})">${esc(p?.name || "")}</div>${p?.members ? `<div class="mem">${esc(p.members)}</div>` : ""}</div>

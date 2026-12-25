@@ -236,11 +236,16 @@ input,select{font:inherit;color:var(--ice)}
 .qbar.in .qbody{animation:qin .5s var(--ease)}
 @keyframes qin{from{clip-path:polygon(0 0,0 0,0 100%,0 100%)}}
 .pods{grid-column:1/-1;display:flex;gap:calc(var(--u)*1.4);justify-content:center;align-items:flex-end;padding-top:calc(var(--u)*1)}
+.podrow{display:flex;gap:calc(var(--u)*1.4);justify-content:center;align-items:flex-end;flex:1;min-width:0}
+.pods.crowd{display:grid;grid-template-columns:minmax(0,1fr);gap:calc(var(--u)*.7);padding-bottom:calc(var(--u)*1)}.pods.crowd .podrow{gap:calc(var(--u)*1.1)}.pods.crowd .plate{padding:calc(var(--u)*1) calc(var(--u)*.5) calc(var(--u)*.8)}.pods.crowd .base{height:calc(var(--u)*.8)}.pods.crowd .pod{max-width:none}.pods.crowd .plate span{--max:2;line-height:calc(var(--u)*2.1)}
+.pods.crowd .tal{position:absolute;z-index:2;top:calc(var(--u)*-1);right:calc(var(--u)*-.6);margin:0;padding:calc(var(--u)*.1) calc(var(--u)*.5);font-size:calc(var(--u)*1.5);background:var(--panel);border:2px solid var(--rule2)}
+.stage:has(.crowd,.pod:nth-child(7)) .qbody p{font-size:calc(var(--u)*2.7)}
+.pod.cur{flex-grow:1.7;margin-top:calc(var(--u)*-1.3);max-width:calc(var(--u)*38)}.pod.cur .plate span{--max:3.8}.pods.crowd .pod.cur{flex-grow:2.2;max-width:none;margin-top:calc(var(--u)*-1.1)}.pods.crowd .pod.cur .plate span{--max:3.4;line-height:calc(var(--u)*3.2)} /* whoever is up gets the big card */
 .pod{position:relative;flex:1 1 0;max-width:calc(var(--u)*25);min-width:0;display:grid;justify-items:center}
 .enter .pod{animation:rise .6s both}
-.pod .plate{position:relative;z-index:1;width:100%;overflow:hidden;padding:calc(var(--u)*1.3) calc(var(--u)*1) calc(var(--u)*1.1);text-align:center;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:3px 3px 0 0;}
+.pod .plate{position:relative;z-index:1;container-type:inline-size;width:100%;overflow:hidden;padding:calc(var(--u)*1.3) calc(var(--u)*1) calc(var(--u)*1.1);text-align:center;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:3px 3px 0 0;}
 .pod .plate::before{content:"";position:absolute;left:8%;right:8%;top:0;height:calc(var(--u)*.35);border-radius:0 0 4px 4px;background:var(--line)}
-.pod .plate span{display:block;font:600 condensed calc(var(--u)*2.6)/1 var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mist)}
+.pod .plate span{display:block;font:600 condensed calc(var(--u)*2.6)/1.05 var(--display);font-size:clamp(calc(var(--u)*1),calc(100cqw/(var(--len,11)*.54)),calc(var(--u)*var(--max,2.6)));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mist)}
 .pod .base{width:110%;height:calc(var(--u)*2.2);background:var(--void);clip-path:polygon(4% 0,96% 0,100% 100%,0 100%);}
 .pod.cur .plate{}
 .pod.cur .plate::before{background:var(--cyan);}
