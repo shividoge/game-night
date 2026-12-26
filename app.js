@@ -5703,7 +5703,7 @@ function roundGame({slot, title, data, fresh, phases, onTick, oneRound, turn}) {
   const base = k => ({rev: k?.rev || 0, phase: "lobby", players: (k?.players || []).map(p => ({...p, score: 0})), rounds: k?.rounds || 8, sec: k?.sec || 30, round: 0, k: "", endsAt: 0, ...fresh(k)});
   const sane = s => s && typeof s === "object" && Array.isArray(s.players) && s.phase ? {...base(), ...(s = window.scrub(s)), players: s.players.filter(p => p?.id && typeof p.name === "string").map(p => ({...p, score: +p.score || 0}))} : null;
   const G = {S: sane(lsGet(LS)) || base(), app, get view() { return view; }, P: id => G.S.players.find(p => p.id === id), nm: id => G.P(id)?.name || "?", left: () => Math.max(0, G.S.endsAt - now())};
-  G.commit = () => { G.S.rev++; lsSet(LS, G.S); try { bc?.postMessage(G.S); } catch {} window.Phones?.flush?.(); G.render(); };
+  G.commit = quiet => { G.S.rev++; lsSet(LS, G.S); try { bc?.postMessage(G.S); } catch {} window.Phones?.flush?.(); if (!quiet) G.render(); };
   if (bc) bc.onmessage = e => { const d = sane(e.data); if (view !== "host" && d && d.rev >= G.S.rev) { G.S = d; G.render(); } };
   addEventListener("storage", e => { if (e.key === LS && view !== "host") { const d = sane(lsGet(LS)); if (d) { G.S = d; G.render(); } } });
   const keyOf = x => hash(normKey(JSON.stringify(x))); // remembered by what it says, so adding questions later never shuffles the memory
@@ -5723,7 +5723,9 @@ function roundGame({slot, title, data, fresh, phases, onTick, oneRound, turn}) {
   G.tvFrame = (body, top = "") => { const ch = G.S.phase !== lastPhase; lastPhase = G.S.phase; if (ch && G.S.phase === "over") FX.confetti(); else if (ch) FX.stopConfetti();
     return `<div class="scr"><div class="substage ${ch ? "enter" : ""}">${top}${body}</div>${AU.on ? "" : `<button class="sound-nag">Click anywhere to turn on sound</button>`}</div>`; };
   G.clockTV = () => G.S.endsAt ? `<span class="ledwin lclock" id="rgclock"><b class="led num" id="rgtime">${mmss(G.left())}</b></span>` : "";
-  G.render = () => { try { if (view === "host") app.innerHTML = phases.host(); else if (view === "screen") app.innerHTML = phases.tv(); } catch (e) { console.error(e); } };
+  G.render = () => { const f = document.activeElement, id = view === "host" && app.contains(f) && f.dataset.fix, typed = f?.value; G.drawing = true; // a phone can redraw the page while the host is typing a score
+    try { if (view === "host") app.innerHTML = phases.host(); else if (view === "screen") app.innerHTML = phases.tv(); } catch (e) { console.error(e); }
+    G.drawing = false; const el = id && app.querySelector(`[data-fix="${id}"]`); if (el) { el.value = typed; el.focus(); } };
   app.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b || b.disabled || view !== "host") return;
     if (b.dataset.go) return Hub.go(b.dataset.go);
@@ -5867,30 +5869,30 @@ const BoardRules = {
   wild(n, rnd) { const cols = [0, 1, 2, 3, 4, 5], out = []; while (out.length < n) out.push([cols.splice(Math.floor(rnd() * cols.length), 1)[0], 1 + Math.floor(rnd() * 4)]); return out; } // never under the cheapest clue
 };
 window.BB = (() => {
-  const R = BoardRules, BUZZ = 10, ANSWER = 10, BET = 30, LAST = 60, WAKE = 400 /* ms, the same as .bbgo */, OTHER = 9; // OTHER is "Pick a different category"
-  let clicked = 0;
+  const R = BoardRules, BUZZ = 10, ANSWER = 10, BET = 30, LAST = 60, SHOW = 6 /* how long an answer stays up before the board comes back by itself */, WAKE = 400 /* ms, the same as .bbgo */, OTHER = 9; // OTHER is "Pick a different category"
+  let clicked = 0, fixing = false;
   const G = roundGame({slot: "bb", title: "Big Board", data: "board.json", oneRound: true,
-    fresh: k => ({rounds: k?.rounds === 2 ? 2 : 1, cats: [], done: [], wild: [], pick: null, sel: null, open: null, opensAt: 0, who: null, out: [], bet: 0, right: false, last: null, bets: {}, ans: {}, order: [], show: 0, marks: {}, back: null, fx: null}),
+    fresh: k => ({rounds: k?.rounds === 2 ? 2 : 1, cats: [], done: [], wild: [], pick: null, sel: null, open: null, opensAt: 0, who: null, out: [], bet: 0, right: false, last: null, bets: {}, ans: {}, order: [], show: 0, marks: {}, back: null, fx: null, nextAt: 0}),
     turn: S => S.phase === "bets" ? {m: S.bets, ids: S.order} : S.phase === "last" && {m: S.ans, ids: S.order},
-    onTick() { const S = G.S; if (!S.endsAt || now() < S.endsAt + 1200) return; if (S.phase === "buzz") nobody(); else if (S.phase === "wager") setBet(worth()); else if (S.phase === "bets") askLast(); else if (S.phase === "last") showLast(); },
-    phases: {host, tv, act(a, b) { const d = b.dataset; if (a !== "toLast") { if (now() - clicked < 450) return; clicked = now(); } /* the buttons share one spot, so a double click would skip a step */ ({start, open: () => open(+d.c, +d.r), buzzers, right: () => judge(true), wrong: () => judge(false), nobody, next, back, askLast, showLast, mark: () => mark(d.ok === "1"), nextLast, skipBet: () => setBet(worth()),
+    onTick() { const S = G.S; if (S.nextAt && now() >= S.nextAt) { S.nextAt = 0; return next(); } if (!S.endsAt || now() < S.endsAt + 1200) return; if (S.phase === "buzz") nobody(true); else if (S.phase === "answer") judge(false, true); else if (S.phase === "wager") setBet(worth()); else if (S.phase === "bets") askLast(); else if (S.phase === "last") showLast(); },
+    phases: {host, tv, act(a, b) { const d = b.dataset; if (a === "fix") { fixing = !fixing; return G.render(); } if (a !== "toLast") { if (now() - clicked < 450) return; clicked = now(); } /* the buttons share one spot, so a double click would skip a step */ ({start, open: () => open(+d.c, +d.r), buzzers, right: () => judge(true), wrong: () => judge(false), nobody: () => nobody(), next, back, askLast, showLast, mark: () => mark(d.ok === "1"), nextLast, skipBet: () => setBet(worth()),
       toLast: () => { if (loaded() && G.arm(b, "Tap again to finish the board")) endBoard(); }}[a] || (() => {}))(); }}});
   const clue = (S = G.S) => S.open && S.cats[S.open.c].q[S.open.r], worth = (S = G.S) => S.bet || R.value(S.open.r, S.round), gone = (c, r) => G.S.done.includes(`${c}-${r}`), isWild = (c, r) => G.S.wild.some(w => w[0] === c && w[1] === r);
   const fx = k => { G.S.fx = {k, at: now()}; }, race = buzzRace((id, k) => { const S = G.S; if (S.phase !== "buzz" || S.k !== k || !G.P(id)) return; S.who = id; S.phase = "answer"; fx("buzz"); G.timer(ANSWER); G.commit(); });
   const remember = () => { const {back, ...S} = G.S; G.S.back = structuredClone(S); }; // one step back, for a wrong click on Right or Wrong
   function back() { const S = G.S; if (!S.back) return; const old = S.back, was = new Map(old.players.map(p => [p.id, p])); G.S = {...old, back: null, rev: S.rev, players: S.players.map(p => was.get(p.id) || p)}; if (G.S.endsAt) G.timer(ANSWER); G.commit(); }
   function deal() { const S = G.S; S.cats = Array.from({length: 6}, () => G.draw(x => x.q.length === 5)); S.done = []; S.wild = R.wild(S.round, Math.random); clear(); S.phase = "board"; }
-  function clear() { Object.assign(G.S, {open: null, sel: null, who: null, out: [], bet: 0, right: false, endsAt: 0, k: uid()}); }
+  function clear() { Object.assign(G.S, {open: null, sel: null, who: null, out: [], bet: 0, right: false, endsAt: 0, nextAt: 0, k: uid()}); }
   function start() { const S = G.S; if (S.players.length < 2) return toast("Big Board needs at least two players."); if (!loaded()) return; G.newGame(); S.back = null; S.pick = S.players[Math.floor(Math.random() * S.players.length)].id; deal(); G.commit(); }
   function open(c, r) { const S = G.S; if (S.phase !== "board" || !S.cats[c]?.q[r] || gone(c, r)) return; clear(); S.back = null; S.open = {c, r}; if (isWild(c, r) && G.P(S.pick)) { S.phase = "wager"; S.who = S.pick; fx("wild"); G.timer(BET); } else S.phase = "read"; G.commit(); }
   function buzzers() { const S = G.S; if (!["read", "answer"].includes(S.phase)) return; S.phase = "buzz"; S.who = null; G.timer(BUZZ); S.opensAt = now() + WAKE; S.endsAt += WAKE; G.commit(); } // the phones open together, a moment after they hear about it
   function setBet(n) { const S = G.S; if (S.phase !== "wager") return; S.bet = R.bet(n, 5, R.most(G.P(S.who)?.score || 0, S.round)); S.phase = "answer"; G.timer(ANSWER * 2); G.commit(); }
-  function judge(ok) {
+  function judge(ok, late) { // late: the clock ran out, so nobody pressed anything
     const S = G.S, p = G.P(S.who); if (S.phase !== "answer" || !p) return; remember(); p.score += ok ? worth() : -worth(); fx(ok ? "right" : "wrong");
-    if (ok) { S.right = true; S.pick = p.id; return reveal(); } S.out.push(p.id); if (S.bet || S.players.every(x => S.out.includes(x.id))) return reveal(); buzzers();
+    if (ok) { S.right = true; S.pick = p.id; return reveal(); } S.out.push(p.id); if (S.bet || S.players.every(x => S.out.includes(x.id))) return reveal(late); buzzers();
   }
-  function nobody() { const S = G.S; if (S.phase !== "buzz") return; S.who = null; fx("time"); reveal(); }
-  function reveal() { G.S.phase = "reveal"; G.S.endsAt = 0; G.S.k = uid(); G.commit(); }
+  function nobody(late) { const S = G.S; if (S.phase !== "buzz") return; S.who = null; fx("time"); reveal(late); }
+  function reveal(late) { G.S.phase = "reveal"; G.S.endsAt = 0; G.S.nextAt = late ? now() + SHOW * 1000 : 0; G.S.k = uid(); G.commit(); }
   const loaded = () => G.ready() || (toast("Clues are still loading. Try again in a second."), false);
   function next() { const S = G.S; if (S.phase !== "reveal" || (S.done.length >= 29 && !loaded())) return; S.done.push(`${S.open.c}-${S.open.r}`); S.back = null; clear(); if (S.done.length >= 30) return endBoard(); S.phase = "board"; G.commit(); }
   function endBoard() {
@@ -5903,8 +5905,14 @@ window.BB = (() => {
   function mark(ok) { const S = G.S, id = S.order[S.show], p = G.P(id); if (S.phase !== "show" || S.marks[id] != null || !p) return; remember(); S.marks[id] = ok; p.score += (ok ? 1 : -1) * S.bets[id]; fx(ok ? "right" : "wrong"); S.k = uid(); G.commit(); }
   function nextLast() { const S = G.S; if (S.phase !== "show" || S.marks[S.order[S.show]] == null) return; S.back = null; if (++S.show >= S.order.length) S.phase = "over"; S.k = uid(); G.commit(); }
 
+  // the host types a player's real total. Undo's copy moves by the same amount, so undoing a judgement keeps the fix
+  function setScore(id, text) { const S = G.S, p = G.P(id), n = BallparkRules.parse(text); if (!p || n == null) return false; if (n === p.score) return true; const by = n - p.score, old = S.back?.players.find(x => x.id === id); p.score = n; if (old) old.score += by;
+    if (S.phase === "bets") { const order = R.finalists(S.players); if (order.length) { S.order = order; delete S.bets[id]; } } // more or less money to bet with, so they bet again
+    G.commit(true); return true; } // quiet: redrawing here would swallow the click that left the box
+  G.app.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset.fix) e.target.blur(); });
+  G.app.addEventListener("focusout", e => { const t = e.target, id = t.dataset.fix; if (!id || G.drawing || G.view !== "host") return; if (!setScore(id, t.value)) toast("Type the score as a number, like 400 or -200."); t.value = G.P(id)?.score ?? ""; });
   const ranked = () => [...G.S.players].sort((a, b) => b.score - a.score), catName = () => esc(G.S.cats[G.S.open.c].title);
-  const table = () => `<h3>Money</h3><table class="ptable"><thead><tr><th>Player</th><th class="n">Total</th></tr></thead><tbody>${ranked().map(p => `<tr class="${p.id === G.S.who ? "cur" : ""}"><td>${esc(p.name)}</td><td class="n">${cash(p.score)}</td></tr>`).join("")}</tbody></table>${G.S.back ? `<button class="ghost-cta" data-rg="back">Undo the last right or wrong</button>` : ""}`;
+  const table = () => `<h3>Money</h3><table class="ptable"><thead><tr><th>Player</th><th class="n">Total</th></tr></thead><tbody>${ranked().map(p => `<tr class="${p.id === G.S.who ? "cur" : ""}"><td>${esc(p.name)}</td><td class="n">${fixing ? `<input class="fld bbfix" data-fix="${esc(p.id)}" value="${p.score}" autocomplete="off" aria-label="${esc(p.name)}'s money">` : cash(p.score)}</td></tr>`).join("")}</tbody></table>${G.S.players.length ? `<button class="ghost-cta" data-rg="fix">${fixing ? "Done fixing scores" : "Fix scores"}</button>` : ""}${G.S.back ? `<button class="ghost-cta" data-rg="back">Undo the last right or wrong</button>` : ""}`;
   const card = (q, a) => `<div class="qcard"><p class="q">${esc(q)}</p><p class="a"><span>Answer</span><b>${esc(a)}</b></p></div>`, yesNo = (a, extra = ["", ""]) => `<div class="pad"><button class="key ok" data-rg="${a[0]}" ${extra[0]}>Right</button><button class="key no" data-rg="${a[1]}" ${extra[1]}>Wrong</button></div>`;
   function host() {
     const S = G.S, who = `<b>${esc(G.nm(S.who))}</b>`;
@@ -5915,7 +5923,7 @@ window.BB = (() => {
       if (S.phase === "read") return G.frame("Read the clue out loud, then open the buzzers.", `${top}<button class="big-cta" data-rg="buzzers">Open the buzzers</button>`, table());
       if (S.phase === "buzz") return G.frame(`The buzzers are open.${S.out.length ? ` ${S.out.map(G.nm).map(esc).join(", ")} already had a go.` : ""}`, `${top}<button class="big-cta" data-rg="nobody">Nobody knows it, show the answer</button>`, table());
       if (S.phase === "answer") return G.frame(`${S.bet ? `Read the clue to ${who}.` : `${who} buzzed first.`} Did they get it?`, `${top}${yesNo(["right", "wrong"])}`, table());
-      if (S.phase === "reveal") return G.frame(S.right ? `${who} wins ${cash(worth())} and picks next.` : "Read out the answer, then go on.", `${top}<button class="big-cta" data-rg="next">${S.done.length < 29 ? "Back to the board" : S.round < S.rounds ? "Second board" : "Last question"}</button>`, table()); }
+      if (S.phase === "reveal") return G.frame(S.right ? `${who} wins ${cash(worth())} and picks next.` : S.nextAt ? "Time ran out. Read out the answer, and the game goes on by itself." : "Read out the answer, then go on.", `${top}<button class="big-cta" data-rg="next">${S.done.length < 29 ? "Back to the board" : S.round < S.rounds ? "Second board" : "Last question"}</button>`, table()); }
     if (S.phase === "bets") return G.frame("Read out the category. Everyone with money bets on their phone before they see the question.", `<h3>Last question: ${esc(S.last.title)}</h3>${G.dots(Object.keys(S.bets))}<button class="big-cta" data-rg="askLast">Show the question now</button><p class="note">Anyone who hasn't bet will bet nothing.</p>`, table());
     if (S.phase === "last") return G.frame("Read the question out loud. Everyone types their answer.", `${card(...S.last.q[0])}${G.dots(Object.keys(S.ans))}<button class="big-cta" data-rg="showLast">Time's up</button>`, table());
     if (S.phase === "show") { const id = S.order[S.show], m = S.marks[id]; return G.frame(m == null ? `Read out <b>${esc(G.nm(id))}</b>'s answer. Is it right?` : `${esc(G.nm(id))} bet ${cash(S.bets[id])}.`, `<h3>${esc(G.nm(id))} said</h3><p class="bbsaid">${esc(S.ans[id] || "Nothing")}</p>${card(...S.last.q[0])}${m == null ? yesNo(["mark", "mark"], [`data-ok="1"`, `data-ok="0"`]) : `<button class="big-cta" data-rg="nextLast">${S.show + 1 < S.order.length ? "Next player" : "See the final scores"}</button>`}`, table()); }
